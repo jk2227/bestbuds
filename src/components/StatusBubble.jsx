@@ -39,7 +39,7 @@ export default function StatusBubble({ status, editable, onChanged }) {
               autoFocus
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="What's on your mind?"
+              placeholder="What are you thinking?"
               aria-label="Your status"
               maxLength={200}
             />

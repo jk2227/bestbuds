@@ -9,7 +9,7 @@ import FriendsPage from './pages/FriendsPage'
 import PostPage from './pages/PostPage'
 import ProfilePage from './pages/ProfilePage'
 
-// "local" ends this browser's ogfb session only. The default would also sign the
+// "local" ends this browser's sixdegrees session only. The default would also sign the
 // person out of the other apps that share this Supabase project.
 const signOut = () => supabase.auth.signOut({ scope: 'local' })
 

@@ -85,7 +85,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
           <button className="link" onClick={() => setWriting(true)}>
             Comment
           </button>
-          <ShareButton className="link" path={`/posts/${post.id}`} title="A post on ogfb" />
+          <ShareButton className="link" path={`/posts/${post.id}`} title="A post on sixdegrees" />
           {post.author.id === me.id && (
             <ConfirmButton
               label="Delete"

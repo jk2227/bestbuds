@@ -53,7 +53,7 @@ function Profile({ id }) {
             />
             <div className="actions">
               {!isMe && <FriendButton person={person} />}
-              <ShareButton path={`/people/${id}`} title={`${person.name} on ogfb`} />
+              <ShareButton path={`/people/${id}`} title={`${person.name} on sixdegrees`} />
             </div>
           </div>
         </div>
@@ -97,7 +97,7 @@ function DeleteAccount() {
       <h2 className="box-title">Delete account</h2>
       <div className="box-body">
         <p>
-          This permanently deletes your ogfb profile and everything you've added: posts, photos,
+          This permanently deletes your sixdegrees profile and everything you've added: posts, photos,
           statuses, tags, likes, comments, pokes and friendships. It can't be undone.
         </p>
         <p>

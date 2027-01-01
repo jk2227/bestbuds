@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import Brand from '../components/Brand'
 import { supabase } from '../lib/supabase'
 
-const RETURN_KEY = 'ogfb_return_path'
+const RETURN_KEY = 'sixdegrees_return_path'
 
 export function takeReturnPath() {
   const path = sessionStorage.getItem(RETURN_KEY)
@@ -32,11 +33,13 @@ export default function LoginPage() {
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <span className="wordmark">[ ogfb ]</span>
+          <span className="wordmark">
+            <Brand />
+          </span>
         </div>
       </header>
       <main className="login box">
-        <h1 className="box-title">Welcome to ogfb</h1>
+        <h1 className="box-title">Welcome to sixdegrees</h1>
         <div className="box-body">
           {shared && <p>Sign in to open the link you were sent.</p>}
           <p>Your friends, their posts, newest first. That's the whole thing.</p>

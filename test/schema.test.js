@@ -154,7 +154,7 @@ test('photos follow the visibility of their post', async () => {
   assert.equal((await as(BEN, 'delete from storage.objects returning id')).length, 0)
 })
 
-test('deleting a profile removes that person from ogfb but keeps their login', async () => {
+test('deleting a profile removes that person from sixdegrees but keeps their login', async () => {
   await befriend(ANN, BEN)
   await post(ANN, 'mine', [], [BEN])
   const bens = await post(BEN, 'with ann', [], [ANN])

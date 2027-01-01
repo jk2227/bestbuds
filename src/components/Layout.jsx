@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
+import Brand from './Brand'
 import { useSession } from '../lib/session'
 
 export default function Layout() {
@@ -8,7 +9,7 @@ export default function Layout() {
       <header className="topbar">
         <div className="topbar-inner">
           <Link to="/" className="wordmark">
-            [ ogfb ]
+            <Brand />
           </Link>
           <nav>
             <NavLink to="/" end>

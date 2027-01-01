@@ -38,7 +38,7 @@ export function searchPeople(text) {
   )
 }
 
-// Deletes everything the person has in ogfb. Their login is left alone because it
+// Deletes everything the person has in sixdegrees. Their login is left alone because it
 // is shared with other apps in the same Supabase project.
 export async function deleteAccount(me) {
   const bucket = supabase.storage.from(BUCKET)
