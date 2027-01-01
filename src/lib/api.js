@@ -66,6 +66,14 @@ export const setBirthday = (me, birthday) =>
 export const getBirthday = (personId) =>
   run(supabase.from('birthdays').select('month, day').eq('user_id', personId).maybeSingle())
 
+// On unless they've turned it off; there's no row until the first digest or change.
+export const getDigest = async (me) =>
+  (await run(supabase.from('digest_settings').select('enabled').eq('user_id', me).maybeSingle()))
+    ?.enabled ?? true
+
+export const setDigest = (me, enabled) =>
+  run(supabase.from('digest_settings').upsert({ user_id: me, enabled }))
+
 // Yours and your friends'.
 export const listBirthdays = () =>
   run(supabase.from('birthdays').select(`month, day, person:profiles(${PERSON})`))

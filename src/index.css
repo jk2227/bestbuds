@@ -190,7 +190,7 @@ legend { padding: 0; }
 .post-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px; }
 
 .editor { display: grid; gap: 8px; }
-.edit-profile label, .edit-profile fieldset { display: grid; gap: 4px; }
+.edit-profile label:not(.check), .edit-profile fieldset { display: grid; gap: 4px; }
 .poll-choices { display: grid; gap: 8px; justify-items: start; }
 .check { display: flex; align-items: center; gap: 8px; }
 .add-choice { justify-self: start; }

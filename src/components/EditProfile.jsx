@@ -11,12 +11,17 @@ export default function EditProfile({ person, focusBirthday, onSaved, onCancel }
   const [picture, setPicture] = useState(null) // null to keep, 'google', or { blob, url }
   const [month, setMonth] = useState(person.birthday?.month ?? 0)
   const [day, setDay] = useState(person.birthday?.day ?? 0)
+  const [digest, setDigest] = useState(null) // null until loaded
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const fileInput = useRef(null)
   const custom = person.avatar_url?.startsWith('/api/avatar')
 
   useEffect(() => () => picture?.url && URL.revokeObjectURL(picture.url), [picture])
+
+  useEffect(() => {
+    api.getDigest(person.id).then(setDigest, console.error)
+  }, [person.id])
 
   const pick = async (e) => {
     const [file] = e.target.files
@@ -47,6 +52,7 @@ export default function EditProfile({ person, focusBirthday, onSaved, onCancel }
       const birthday = month ? { month, day } : null
       await api.setBirthday(person.id, birthday)
       setMyBirthday(birthday)
+      if (digest !== null) await api.setDigest(person.id, digest)
       onSaved()
     } catch (err) {
       console.error(err)
@@ -129,6 +135,15 @@ export default function EditProfile({ person, focusBirthday, onSaved, onCancel }
         </span>
         <p className="muted">Only your friends see this, and they'll get a post about it. No year needed.</p>
       </fieldset>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={digest ?? false}
+          disabled={digest === null}
+          onChange={(e) => setDigest(e.target.checked)}
+        />
+        Email me what I missed, at most once a day
+      </label>
       <div className="actions">
         <button className="primary" disabled={busy || !name.trim() || (month > 0 && !day)}>
           {busy ? 'Saving…' : 'Save'}

@@ -45,6 +45,15 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Deleting an account removes everything in bestbuds but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 
+## Email digest
+
+Vercel calls `api/digest.js` once a day, and anyone with unread notifications gets one email. It needs:
+
+- `SMTP_USER` and `SMTP_PASS`, for example a Gmail address and an app password. Set `SMTP_HOST`,
+  `SMTP_PORT` and `MAIL_FROM` for other providers.
+- `CRON_SECRET`, a long random value. The database only answers to it, so store its hash there too:
+  `insert into digest_key (key_hash) values ('<sha256 of CRON_SECRET, in hex>');`
+
 ## Photos
 
 Photos are shrunk in the browser to a 1600px JPEG and an 800px copy for the feed, which also strips

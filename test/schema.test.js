@@ -599,3 +599,58 @@ test('adding a birthday makes a post for friends that follows the birthday', asy
   await as(ANN, 'update birthdays set day = 5')
   assert.equal((await as(ANN, 'delete from profiles returning id')).length, 1)
 })
+
+test('the digest holds exactly what each person would see as unread, and needs its key', async () => {
+  const key = 'a-long-random-key'
+  await db.query(`insert into digest_key (key_hash) values (encode(sha256($1::text::bytea), 'hex')) on conflict do nothing`, [key])
+  const pending = async () =>
+    Object.fromEntries((await as(null, 'select * from digest_pending($1)', [key])).map((r) => [r.name, r]))
+  const kinds = (row) => row?.items.map((i) => `${i.kind}:${i.actor_name}`).sort()
+  const unread = async (who) =>
+    (await as(who, 'select kind, actor_name, unread from list_notifications()')).filter((n) => n.unread).map((n) => `${n.kind}:${n.actor_name}`).sort()
+
+  for (const k of ['wrong', '', null]) await assert.rejects(as(null, 'select * from digest_pending($1)', [k]), /Not allowed/)
+  await assert.rejects(as(ANN, 'select * from digest_pending($1)', [key]), /permission denied/)
+  for (const t of ['digest_key', 'digest_settings']) await assert.rejects(as(null, `select * from ${t}`), /permission denied/)
+  await assert.rejects(as(ANN, 'select token from digest_settings'), /permission denied/)
+
+  await befriend(ANN, BEN)
+  await befriend(ANN, CAT)
+  const id = await post(ANN)
+  const comment = (who, mentions = []) => as(who, `select add_comment($1, 'hi', $2)`, [id, mentions])
+  await comment(BEN)
+  await comment(CAT, [BEN])
+  await as(ANN, 'select poke($1)', [BEN])
+  await as(CAT, 'insert into post_likes (post_id, user_id) values ($1, $2)', [id, CAT])
+  let all = await pending()
+  for (const [name, who] of [['Ann', ANN], ['Ben', BEN], ['Cat', CAT]]) assert.deepEqual(kinds(all[name]) ?? [], await unread(who), name)
+  assert.deepEqual(kinds(all.Ben), ['mention:Cat', 'poke:Ann'])
+  assert.equal(all.Ben.email, 'Ben@example.com')
+
+  await as(ANN, 'delete from friendships where $1 in (requester_id, addressee_id)', [BEN])
+  all = await pending()
+  assert.deepEqual(await unread(BEN), [], 'Ben can no longer see any of it')
+  assert.equal(all.Ben, undefined, 'so the email must not tell him either')
+
+  await as(null, 'select digest_sent($1, $2, $3)', [key, ANN, all.Ann.up_to])
+  assert.equal((await pending()).Ann, undefined, 'not again the same day')
+  await db.query(`update digest_settings set last_sent_at = last_sent_at - interval '1 day'`)
+  assert.ok((await pending()).Ann)
+  await db.query('update digest_settings set last_sent_at = null')
+  await as(ANN, 'select mark_notifications_seen(now())')
+  assert.equal((await pending()).Ann, undefined, 'nothing when everything has been read')
+
+  await as(ANN, `select add_comment($1, 'hey', '{}')`, [id])
+  assert.deepEqual(kinds((await pending()).Cat), ['reply:Ann'])
+  const { token } = (await db.query('select token from digest_settings where user_id = $1', [CAT])).rows[0]
+  assert.equal((await as(null, 'select digest_unsubscribe($1) as ok', [token]))[0].ok, true)
+  assert.equal((await as(null, 'select digest_unsubscribe($1) as ok', [ANN]))[0].ok, false)
+  assert.equal((await pending()).Cat, undefined)
+  await as(CAT, 'insert into digest_settings (user_id, enabled) values ($1, true) on conflict (user_id) do update set user_id = excluded.user_id, enabled = excluded.enabled', [CAT])
+  assert.ok((await pending()).Cat, 'and back on')
+  assert.equal((await as(BEN, 'update digest_settings set enabled = false returning user_id')).length, 1, 'only your own')
+  await db.query('update auth.users set email_confirmed_at = null where id = $1', [CAT])
+  assert.equal((await pending()).Cat, undefined, 'unconfirmed addresses are left alone')
+  await db.query(`insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000000000ff', 'other-app@example.com')`)
+  assert.ok(!JSON.stringify(await pending()).includes('other-app'), "never another app's users")
+})
