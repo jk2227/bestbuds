@@ -63,6 +63,9 @@ export const setBirthday = (me, birthday) =>
       : supabase.from('birthdays').delete().eq('user_id', me),
   )
 
+export const getBirthday = (personId) =>
+  run(supabase.from('birthdays').select('month, day').eq('user_id', personId).maybeSingle())
+
 // Yours and your friends'.
 export const listBirthdays = () =>
   run(supabase.from('birthdays').select(`month, day, person:profiles(${PERSON})`))

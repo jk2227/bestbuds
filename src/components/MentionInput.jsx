@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
 import { mentionQuery } from '../lib/mentions'
 import Avatar from './Avatar'
@@ -21,6 +21,15 @@ export default function MentionInput({
   const input = useRef(null)
   const loading = useRef(false)
   const listId = useId()
+
+  // Put the caret after a picked name as part of the same update. Any later and it
+  // would jump while the next letters are being typed.
+  const caretAfterPick = useRef(null)
+  useLayoutEffect(() => {
+    if (caretAfterPick.current === null) return
+    input.current.setSelectionRange(caretAfterPick.current, caretAfterPick.current)
+    caretAfterPick.current = null
+  }, [value])
 
   const matches =
     query === null
@@ -55,7 +64,7 @@ export default function MentionInput({
     onPick(person)
     setQuery(null)
     input.current.focus()
-    requestAnimationFrame(() => input.current?.setSelectionRange(before.length, before.length))
+    caretAfterPick.current = before.length
   }
 
   const onKeyDown = (e) => {

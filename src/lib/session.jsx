@@ -10,6 +10,7 @@ export const useSession = () => useContext(SessionContext)
 // Loads the signed-in person's profile and friendships once, for every page.
 export function SessionProvider({ signOut, children }) {
   const [me, setMe] = useState(null)
+  const [myBirthday, setMyBirthday] = useState(undefined) // undefined until known, null if unset
   const [friendships, setFriendships] = useState([])
   const [pokeRows, setPokeRows] = useState([])
   const [streakRows, setStreakRows] = useState([])
@@ -37,6 +38,8 @@ export function SessionProvider({ signOut, children }) {
       const profile = await api.ensureProfile()
       await reloadFriends()
       setMe(profile)
+      // Only decides whether to suggest adding one, so nothing waits for it.
+      api.getBirthday(profile.id).then(setMyBirthday, console.error)
     } catch (e) {
       console.error(e)
       setError(e)
@@ -89,6 +92,8 @@ export function SessionProvider({ signOut, children }) {
     return {
       me,
       updateMe: setMe,
+      myBirthday,
+      setMyBirthday,
       signOut,
       reloadFriends,
       notifications,
@@ -110,6 +115,7 @@ export function SessionProvider({ signOut, children }) {
     }
   }, [
     me,
+    myBirthday,
     friendships,
     pokeRows,
     streakRows,

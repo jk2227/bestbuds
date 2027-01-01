@@ -5,8 +5,8 @@ import { prepareAvatar } from '../lib/images'
 import { useSession } from '../lib/session'
 import Avatar from './Avatar'
 
-export default function EditProfile({ person, onSaved, onCancel }) {
-  const { updateMe } = useSession()
+export default function EditProfile({ person, focusBirthday, onSaved, onCancel }) {
+  const { updateMe, setMyBirthday } = useSession()
   const [name, setName] = useState(person.name)
   const [picture, setPicture] = useState(null) // null to keep, 'google', or { blob, url }
   const [month, setMonth] = useState(person.birthday?.month ?? 0)
@@ -44,7 +44,9 @@ export default function EditProfile({ person, onSaved, onCancel }) {
     try {
       const avatar = picture === 'google' ? 'google' : picture && picture.blob
       updateMe(await api.updateProfile({ name: name.trim(), avatar }))
-      await api.setBirthday(person.id, month ? { month, day } : null)
+      const birthday = month ? { month, day } : null
+      await api.setBirthday(person.id, birthday)
+      setMyBirthday(birthday)
       onSaved()
     } catch (err) {
       console.error(err)
@@ -99,6 +101,7 @@ export default function EditProfile({ person, onSaved, onCancel }) {
         <span className="actions">
           <select
             aria-label="Birthday month"
+            autoFocus={focusBirthday}
             value={month}
             onChange={(e) => changeMonth(Number(e.target.value))}
           >
@@ -124,7 +127,7 @@ export default function EditProfile({ person, onSaved, onCancel }) {
             </select>
           )}
         </span>
-        <p className="muted">Only your friends see this. No year needed.</p>
+        <p className="muted">Only your friends see this, and they'll get a post about it. No year needed.</p>
       </fieldset>
       <div className="actions">
         <button className="primary" disabled={busy || !name.trim() || (month > 0 && !day)}>

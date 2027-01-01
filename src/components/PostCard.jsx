@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import * as api from '../lib/api'
 import { formatTime } from '../lib/format'
 import { useSession } from '../lib/session'
+import AddBirthday from './AddBirthday'
 import Avatar from './Avatar'
 import ConfirmButton from './ConfirmButton'
 import Poll from './Poll'
@@ -13,7 +14,7 @@ import ShareButton from './ShareButton'
 const PersonLink = ({ person }) => <Link to={`/people/${person.id}`}>{person.name}</Link>
 
 export default function PostCard({ post, onDeleted, onChanged }) {
-  const { me } = useSession()
+  const { me, myBirthday } = useSession()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [writing, setWriting] = useState(false)
@@ -69,6 +70,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
           )}
           {post.kind === 'status' && ' set a status'}
           {post.kind === 'poll' && ' asked'}
+          {post.kind === 'birthday' && ' added their birthday'}
           {post.tags.length > 0 && ' is with '}
           {post.tags.map((person, i) => (
             <Fragment key={person.id}>
@@ -89,6 +91,11 @@ export default function PostCard({ post, onDeleted, onChanged }) {
         )}
         {post.body && !editing && (
           <p className={post.kind === 'status' ? 'bubble' : 'post-body'}>{post.body}</p>
+        )}
+        {post.kind === 'birthday' && myBirthday === null && (
+          <p>
+            <AddBirthday>Add yours too</AddBirthday>
+          </p>
         )}
         {post.kind === 'poll' && <Poll post={post} onChanged={onChanged} />}
         {post.photoLinks.length > 0 && (
@@ -113,7 +120,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
             Comment
           </button>
           <ShareButton className="link" path={`/posts/${post.id}`} title="A post on bestbuds" />
-          {post.author.id === me.id && post.kind !== 'poll' && !editing && (
+          {post.author.id === me.id && ['post', 'status'].includes(post.kind) && !editing && (
             <button className="link" onClick={() => setEditing(true)}>
               Edit
             </button>

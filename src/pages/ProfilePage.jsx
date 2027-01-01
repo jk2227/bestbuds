@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import Avatar from '../components/Avatar'
 import Composer from '../components/Composer'
 import ConfirmButton from '../components/ConfirmButton'
@@ -22,8 +22,11 @@ function Profile({ id }) {
   const { me, linkTo, pokes } = useSession()
   const [person, setPerson] = useState(undefined)
   const [version, setVersion] = useState(0)
-  const [editing, setEditing] = useState(false)
+  // ?edit=birthday opens the form, which is where birthday suggestions lead.
+  const [params, setParams] = useSearchParams()
   const isMe = id === me.id
+  const editing = isMe && params.has('edit')
+  const setEditing = (on) => setParams(on ? { edit: 'profile' } : {}, { replace: true })
   const streak = pokes.streakWith(id)
   const isFriend = linkTo(id)?.state === 'friends'
 
@@ -51,6 +54,7 @@ function Profile({ id }) {
         {editing ? (
           <EditProfile
             person={person}
+            focusBirthday={params.get('edit') === 'birthday'}
             onCancel={() => setEditing(false)}
             onSaved={() => {
               setEditing(false)

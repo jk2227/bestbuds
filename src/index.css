@@ -24,7 +24,7 @@ a:hover { text-decoration: underline; }
 
 /* Controls */
 button, input, textarea { font: inherit; color: inherit; }
-button {
+button, a.button {
   padding: 5px 13px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -33,7 +33,8 @@ button {
   font-weight: 500;
   cursor: pointer;
 }
-button:hover:not(:disabled) { background: var(--tint); }
+button:hover:not(:disabled), a.button:hover { background: var(--tint); text-decoration: none; }
+a.button { display: inline-block; }
 button:disabled { opacity: 0.55; cursor: default; }
 button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 button.primary:hover:not(:disabled) { background: #185a44; }
@@ -259,7 +260,7 @@ legend { padding: 0; }
 
 /* Touch: bigger targets, and 16px inputs so iOS doesn't zoom in on focus. */
 @media (pointer: coarse) {
-  button:not(.link, .chip) { min-height: 36px; }
+  button:not(.link, .chip), a.button { min-height: 36px; }
   .topbar nav a { padding-block: 8px; }
   .previews button { width: 32px; height: 32px; min-height: 0; }
   input, textarea, select { font-size: 16px; }
