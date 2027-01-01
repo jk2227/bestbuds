@@ -68,14 +68,17 @@ export default function PostCard({ post, onDeleted, onChanged }) {
         {post.body && (
           <p className={post.kind === 'status' ? 'bubble' : 'post-body'}>{post.body}</p>
         )}
-        {post.photoUrls.length > 0 && (
-          <div className={`photos ${post.photoUrls.length === 1 ? 'single' : ''}`}>
-            {post.photoUrls.map((url, i) => (
-              <a key={url} href={url} target="_blank" rel="noreferrer">
-                <img src={url} alt={`Photo ${i + 1} from ${post.author.name}`} />
+        {post.photoLinks.length > 0 && (
+          <div className={`photos ${post.photoLinks.length === 1 ? 'single' : ''}`}>
+            {post.photoLinks.map(({ small, full }, i) => (
+              <a key={full} href={full} target="_blank" rel="noreferrer">
+                <img src={small} alt={`Photo ${i + 1} from ${post.author.name}`} />
               </a>
             ))}
           </div>
+        )}
+        {post.photoLinks.length < post.photos.length && (
+          <p className="muted">Some photos couldn't be loaded. Try refreshing.</p>
         )}
         <p className="post-meta">
           <time dateTime={post.created_at}>{formatTime(post.created_at)}</time>

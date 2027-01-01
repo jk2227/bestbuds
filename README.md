@@ -15,7 +15,10 @@ Live at https://bestbuds-app.vercel.app. It shares a Supabase project with `peop
    `https://<project>.supabase.co/auth/v1/callback` added to the client's redirect URIs.
 3. **Redirects**: under Authentication → URL Configuration, add `http://localhost:5173` and the
    production URL to the redirect list. Otherwise sign-in lands on the project's Site URL.
-4. **Keys**: copy `.env.example` to `.env.local` and fill it in. Set the same two variables in Vercel.
+4. **Keys**: copy `.env.example` to `.env.local` and fill it in. Set the same variables in Vercel.
+5. **Photos**: create a private Cloudflare R2 bucket and an API token limited to it (object read and
+   write). Allow `PUT` from the site's addresses in the bucket's CORS settings, with the headers
+   `content-type` and `cache-control`.
 
 ```
 npm install
@@ -37,4 +40,10 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Deleting an account removes everything in bestbuds but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 
-Photos are shrunk to 1600px JPEGs in the browser, which also strips location data.
+## Photos
+
+Photos are shrunk in the browser to a 1600px JPEG and an 800px copy for the feed, which also strips
+location data. They go straight to a private Cloudflare R2 bucket. `api/photos.js` hands out the
+links: it asks Supabase for the post as the person viewing, so the same rules decide who sees a
+photo. Links last up to two hours. Each person can store 400 MB, which keeps 25 people inside R2's
+free 10 GB. Photos posted before R2 are still in Supabase storage and keep working.

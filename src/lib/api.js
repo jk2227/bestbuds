@@ -1,6 +1,6 @@
+import { getPhotoLinks, removeAllPhotos, removePhotos, uploadPhotos } from './photos'
 import { supabase } from './supabase'
 
-const BUCKET = 'post-photos'
 const PERSON = 'id, name, avatar_url'
 const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON}),
   likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON}))`
@@ -42,14 +42,8 @@ export function searchPeople(text) {
 // Deletes everything the person has in bestbuds. Their login is left alone because it
 // is shared with other apps in the same Supabase project.
 export async function deleteAccount(me) {
-  const bucket = supabase.storage.from(BUCKET)
   // Photos first: if this fails the account is still there to try again from.
-  for (;;) {
-    const files = await run(bucket.list(me, { limit: 100 }))
-    if (files.length === 0) break
-    const removed = await run(bucket.remove(files.map((f) => `${me}/${f.name}`)))
-    if (removed.length === 0) throw new Error("Your photos couldn't be removed.")
-  }
+  await removeAllPhotos(me)
   await run(supabase.from('profiles').delete().eq('id', me))
 }
 
@@ -134,34 +128,26 @@ export async function listPosts({ authorId, before } = {}) {
 const flattenLikes = (c) => ({ ...c, likes: c.likes.map((l) => l.person) })
 
 async function withPhotoUrls(posts) {
-  const paths = posts.flatMap((p) => p.photos)
-  const urls = new Map()
-  if (paths.length) {
-    const signed = await run(supabase.storage.from(BUCKET).createSignedUrls(paths, 3600))
-    for (const s of signed) urls.set(s.path, s.signedUrl)
-  }
+  // Posts are still worth showing when photo storage is having trouble.
+  const links = await getPhotoLinks(posts).catch((error) => {
+    console.error('Could not load photos', error)
+    return new Map()
+  })
   return posts.map((p) => ({
     ...p,
     tags: p.tags.map((t) => t.person),
     likes: p.likes.map((l) => l.person),
     comments: p.comments.map(flattenLikes),
-    photoUrls: p.photos.map((path) => urls.get(path)).filter(Boolean),
+    photoLinks: p.photos.map((path) => links.get(path)).filter(Boolean),
   }))
 }
 
-export async function createPost({ me, body, photos, tagIds }) {
-  const uploaded = []
+export async function createPost({ body, photos, tagIds }) {
+  const paths = await uploadPhotos(photos)
   try {
-    for (const blob of photos) {
-      const path = `${me}/${crypto.randomUUID()}.jpg`
-      await run(supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' }))
-      uploaded.push(path)
-    }
-    await run(
-      supabase.rpc('create_post', { p_body: body, p_photos: uploaded, p_tags: tagIds }),
-    )
+    await run(supabase.rpc('create_post', { p_body: body, p_photos: paths, p_tags: tagIds }))
   } catch (error) {
-    await removePhotos(uploaded)
+    await removePhotos(paths)
     throw error
   }
 }
@@ -204,10 +190,3 @@ export async function addComment(postId, me, body) {
 }
 
 export const deleteComment = (id) => run(supabase.from('post_comments').delete().eq('id', id))
-
-// Best effort: a leftover file is only readable by its owner.
-async function removePhotos(paths) {
-  if (!paths.length) return
-  const { error } = await supabase.storage.from(BUCKET).remove(paths)
-  if (error) console.error('Could not remove photos', error)
-}

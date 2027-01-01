@@ -8,7 +8,7 @@ const MAX_PHOTOS = 10
 export default function Composer({ onPosted }) {
   const { me, friends } = useSession()
   const [body, setBody] = useState('')
-  const [photos, setPhotos] = useState([]) // [{ blob, url }]
+  const [photos, setPhotos] = useState([]) // [{ full, small, url }]
   const [tagged, setTagged] = useState([])
   const [tagging, setTagging] = useState(false)
   const [busy, setBusy] = useState(null) // null | 'photos' | 'posting'
@@ -28,8 +28,8 @@ export default function Composer({ onPosted }) {
     setBusy('photos')
     for (const file of files.slice(0, room)) {
       try {
-        const blob = await preparePhoto(file)
-        setPhotos((list) => [...list, { blob, url: URL.createObjectURL(blob) }])
+        const photo = await preparePhoto(file)
+        setPhotos((list) => [...list, { ...photo, url: URL.createObjectURL(photo.small) }])
       } catch (err) {
         setError(err.message)
       }
@@ -55,9 +55,8 @@ export default function Composer({ onPosted }) {
     setError(null)
     try {
       await api.createPost({
-        me: me.id,
         body,
-        photos: photos.map((p) => p.blob),
+        photos,
         tagIds: tagged.map((p) => p.id),
       })
       photos.forEach((p) => URL.revokeObjectURL(p.url))
