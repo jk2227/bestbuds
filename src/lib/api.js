@@ -108,6 +108,46 @@ export const listPeople = () =>
       .limit(200),
   )
 
+// Push notifications -------------------------------------------------------------
+
+export const savePushSubscription = (endpoint, { p256dh, auth }) =>
+  run(
+    supabase.rpc('save_push_subscription', {
+      p_endpoint: endpoint,
+      p_p256dh: p256dh,
+      p_auth: auth,
+    }),
+  )
+
+export const removePushSubscription = (endpoint) =>
+  run(supabase.from('push_subscriptions').delete().eq('endpoint', endpoint))
+
+async function callPush(body) {
+  const { data } = await supabase.auth.getSession()
+  const response = await fetch('/api/push', {
+    method: 'POST',
+    keepalive: true, // finishes even if the page is closed right away
+    headers: {
+      authorization: `Bearer ${data.session?.access_token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.message ?? 'Notifications had a problem.')
+  return result
+}
+
+export const testPush = () => callPush({ test: true })
+
+// Runs something friends might want to hear about, then has the server tell them.
+// Nothing waits for that, and if it's missed the next one picks it up.
+async function announce(action) {
+  const result = await action
+  callPush({}).catch((error) => console.warn('Could not notify friends', error.message))
+  return result
+}
+
 // Friendships ------------------------------------------------------------------
 
 export const listFriendships = () =>
@@ -121,10 +161,10 @@ export const listFriendships = () =>
 export const listFriendsOf = (personId) => run(supabase.rpc('friends_of', { p_user: personId }))
 
 export const requestFriend = (me, them) =>
-  run(supabase.from('friendships').insert({ requester_id: me, addressee_id: them }))
+  announce(run(supabase.from('friendships').insert({ requester_id: me, addressee_id: them })))
 
 export const acceptFriend = (id) =>
-  run(supabase.from('friendships').update({ status: 'accepted' }).eq('id', id))
+  announce(run(supabase.from('friendships').update({ status: 'accepted' }).eq('id', id)))
 
 export const removeFriendship = (id) => run(supabase.from('friendships').delete().eq('id', id))
 
@@ -142,7 +182,7 @@ export const listPokeStreaks = () =>
   run(supabase.from('poke_streaks').select('low_id, high_id, count, last_at'))
 
 // Also answers their poke, if there is one.
-export const poke = (personId) => run(supabase.rpc('poke', { p_to: personId }))
+export const poke = (personId) => announce(run(supabase.rpc('poke', { p_to: personId })))
 
 export const dismissPoke = (from, me) =>
   run(supabase.from('pokes').delete().eq('from_id', from).eq('to_id', me))
@@ -209,12 +249,14 @@ async function withPhotoUrls(posts) {
 export async function createPost({ me, body, photos, tagIds, wallId }) {
   const paths = await uploadPhotos(photos)
   try {
-    await run(
-      wallId
-        ? supabase
-            .from('posts')
-            .insert({ author_id: me, wall_id: wallId, body: body.trim(), photos: paths })
-        : supabase.rpc('create_post', { p_body: body, p_photos: paths, p_tags: tagIds }),
+    await announce(
+      run(
+        wallId
+          ? supabase
+              .from('posts')
+              .insert({ author_id: me, wall_id: wallId, body: body.trim(), photos: paths })
+          : supabase.rpc('create_post', { p_body: body, p_photos: paths, p_tags: tagIds }),
+      ),
     )
   } catch (error) {
     await removePhotos(paths)
@@ -258,9 +300,10 @@ export const removeTag = (postId, userId) =>
 
 // Likes and comments -----------------------------------------------------------
 
-export const likePost = (postId, me) => like('post_likes', { post_id: postId, user_id: me })
+export const likePost = (postId, me) =>
+  announce(like('post_likes', { post_id: postId, user_id: me }))
 export const likeComment = (commentId, me) =>
-  like('comment_likes', { comment_id: commentId, user_id: me })
+  announce(like('comment_likes', { comment_id: commentId, user_id: me }))
 
 async function like(table, row) {
   const { error } = await supabase.from(table).insert(row)
@@ -278,8 +321,8 @@ export const unlikeComment = (commentId, me) =>
 export const listMentionable = (postId) => run(supabase.rpc('mentionable', { p_post: postId }))
 
 export async function addComment(postId, body, mentionIds) {
-  const id = await run(
-    supabase.rpc('add_comment', { p_post: postId, p_body: body, p_mentions: mentionIds }),
+  const id = await announce(
+    run(supabase.rpc('add_comment', { p_post: postId, p_body: body, p_mentions: mentionIds })),
   )
   const comment = supabase.from('post_comments').select(COMMENT).eq('id', id).single()
   return flattenLikes(await run(comment))

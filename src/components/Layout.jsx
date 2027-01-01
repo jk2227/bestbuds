@@ -13,7 +13,12 @@ export default function Layout() {
             <Brand />
           </Link>
           <nav>
-            <NavLink to="/" end>
+            {/* On the home screen there's no reload button, so Feed doubles as one. */}
+            <NavLink
+              to="/"
+              end
+              onClick={() => window.location.pathname === '/' && window.location.reload()}
+            >
               Feed
             </NavLink>
             <NavLink to="/friends">

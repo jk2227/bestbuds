@@ -4,6 +4,10 @@ import { daysInMonth, MONTHS } from '../lib/birthdays'
 import { prepareAvatar } from '../lib/images'
 import { useSession } from '../lib/session'
 import Avatar from './Avatar'
+import PushSettings from './PushSettings'
+
+// Off while the digest's emails go to spam. See "Email digest" in the README.
+const EMAILS = import.meta.env.VITE_EMAIL_DIGEST === 'on'
 
 export default function EditProfile({ person, focusBirthday, onSaved, onCancel }) {
   const { updateMe, setMyBirthday } = useSession()
@@ -20,7 +24,7 @@ export default function EditProfile({ person, focusBirthday, onSaved, onCancel }
   useEffect(() => () => picture?.url && URL.revokeObjectURL(picture.url), [picture])
 
   useEffect(() => {
-    api.getDigest(person.id).then(setDigest, console.error)
+    if (EMAILS) api.getDigest(person.id).then(setDigest, console.error)
   }, [person.id])
 
   const pick = async (e) => {
@@ -133,21 +137,31 @@ export default function EditProfile({ person, focusBirthday, onSaved, onCancel }
             </select>
           )}
         </span>
-        <p className="muted">Only your friends see this, and they'll get a post about it. No year needed.</p>
+        <p className="muted">
+          Only your friends see this, and they'll get a post about it. No year needed.
+        </p>
       </fieldset>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={digest ?? false}
-          disabled={digest === null}
-          onChange={(e) => setDigest(e.target.checked)}
-        />
-        Email me what I missed, at most once a day
-      </label>
-      <p className="muted">
-        Emails come from app.bestbuds@gmail.com. If one lands in spam, press Report not spam and add
-        the address to your contacts.
-      </p>
+      {EMAILS && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={digest ?? false}
+              disabled={digest === null}
+              onChange={(e) => setDigest(e.target.checked)}
+            />
+            Email me what I missed, at most once a day
+          </label>
+          <p className="muted">
+            Emails come from app.bestbuds@gmail.com. If one lands in spam, press Report not spam and
+            add the address to your contacts.
+          </p>
+        </>
+      )}
+      <fieldset>
+        <legend>Notifications</legend>
+        <PushSettings />
+      </fieldset>
       <div className="actions">
         <button className="primary" disabled={busy || !name.trim() || (month > 0 && !day)}>
           {busy ? 'Saving…' : 'Save'}

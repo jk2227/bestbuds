@@ -45,10 +45,17 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Deleting an account removes everything in bestbuds but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 
+## Push notifications
+
+After someone does something, their app calls `api/push.js`, which asks the database who hasn't been
+told about what and sends it to their devices. It needs `CRON_SECRET` (below) and a key pair from
+`npx web-push generate-vapid-keys`: `VITE_VAPID_PUBLIC_KEY`, and `VAPID_PRIVATE_KEY`, which is secret.
+iPhones only allow notifications once the site has been added to the home screen.
+
 ## Email digest
 
-**Paused** while its emails are going to spam. To resume, add this to `vercel.json` and deploy:
-`"crons": [{ "path": "/api/digest", "schedule": "0 14 * * *" }]`
+**Paused**, because its emails went to spam. To resume, set `VITE_EMAIL_DIGEST=on` and add this to
+`vercel.json`: `"crons": [{ "path": "/api/digest", "schedule": "0 14 * * *" }]`
 
 Vercel calls `api/digest.js` once a day, and anyone with unread notifications gets one email. It needs:
 

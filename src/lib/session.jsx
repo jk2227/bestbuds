@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import * as api from './api'
+import { refreshPush } from './push'
 
 const POLL_MS = 60_000
 const STREAK_MS = 7 * 86_400_000
@@ -40,6 +41,7 @@ export function SessionProvider({ signOut, children }) {
       setMe(profile)
       // Only decides whether to suggest adding one, so nothing waits for it.
       api.getBirthday(profile.id).then(setMyBirthday, console.error)
+      refreshPush().catch(console.error)
     } catch (e) {
       console.error(e)
       setError(e)

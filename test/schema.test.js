@@ -654,3 +654,46 @@ test('the digest holds exactly what each person would see as unread, and needs i
   await db.query(`insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000000000ff', 'other-app@example.com')`)
   assert.ok(!JSON.stringify(await pending()).includes('other-app'), "never another app's users")
 })
+
+test('push hands each notification out once, to the right devices, and only with the key', async () => {
+  const key = 'a-long-random-key'
+  await db.query(`insert into digest_key (key_hash) values (encode(sha256($1::text::bytea), 'hex')) on conflict do nothing`, [key])
+  const save = (who, name) => as(who, 'select save_push_subscription($1, $2, $3)', [`https://push.test/${name}`, 'p', 'a'])
+  const pending = async (k = key) => (await as(null, 'select * from push_pending($1)', [k])).map((r) => ({
+    what: r.items.map((i) => `${i.kind}:${i.actor_name}`).sort(),
+    devices: r.devices.map((d) => d.endpoint.split('/').at(-1)).sort(),
+  }))
+  await assert.rejects(pending('wrong'), /Not allowed/)
+  await assert.rejects(as(ANN, 'select * from push_pending($1)', [key]), /permission denied/)
+  for (const fn of [`unseen_since('${ANN}', now())`, `push_forget('${key}', 'x')`]) await assert.rejects(as(ANN, `select ${fn}`), /permission denied/)
+  await assert.rejects(as(null, `select unseen_since('${ANN}', now())`), /permission denied/)
+
+  await befriend(ANN, BEN)
+  await as(ANN, 'select poke($1)', [BEN])
+  await save(BEN, 'ben-phone')
+  await save(BEN, 'ben-laptop')
+  assert.deepEqual(await pending(), [], 'nothing from before it was turned on')
+  const id = await post(BEN)
+  await as(ANN, 'insert into post_likes (post_id, user_id) values ($1, $2)', [id, ANN])
+  assert.deepEqual(await pending(), [{ what: ['like:Ann'], devices: ['ben-laptop', 'ben-phone'] }])
+  assert.deepEqual(await pending(), [], 'only once')
+
+  await as(ANN, `select add_comment($1, 'hi', '{}')`, [id])
+  await as(BEN, 'select mark_notifications_seen(now())')
+  assert.deepEqual(await pending(), [], 'not what was already seen in the app')
+  await as(ANN, `select add_comment($1, 'again', '{}')`, [id])
+  await as(BEN, 'delete from posts')
+  assert.deepEqual(await pending(), [], 'nor what has been taken back')
+
+  await as(BEN, `delete from push_subscriptions where endpoint like '%laptop'`)
+  await save(CAT, 'ben-phone') // Cat signs in on Ben's phone
+  assert.equal((await as(BEN, 'select * from push_subscriptions')).length, 0)
+  assert.equal((await as(CAT, 'select * from push_subscriptions')).length, 1)
+  await assert.rejects(as(BEN, `insert into push_subscriptions values ('https://x', $1, 'p', 'a')`, [BEN]), /permission denied/)
+  await assert.rejects(as(BEN, `select save_push_subscription('http://x', 'p', 'a')`), /check constraint/)
+  await as(null, 'select push_forget($1, $2)', [key, 'https://push.test/ben-phone'])
+  assert.equal((await as(CAT, 'select * from push_subscriptions')).length, 0)
+  for (let i = 0; i < 12; i++) await save(CAT, `d${i}`)
+  assert.equal((await as(CAT, 'select * from push_subscriptions')).length, 10)
+  assert.equal((await as(CAT, 'delete from profiles returning id')).length, 1)
+})

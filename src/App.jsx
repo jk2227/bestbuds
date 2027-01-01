@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { disablePush } from './lib/push'
 import { supabase } from './lib/supabase'
 import { SessionProvider } from './lib/session'
 import Layout from './components/Layout'
@@ -12,7 +13,11 @@ import ProfilePage from './pages/ProfilePage'
 
 // "local" ends this browser's bestbuds session only. The default would also sign the
 // person out of the other apps that share this Supabase project.
-const signOut = () => supabase.auth.signOut({ scope: 'local' })
+async function signOut() {
+  // So this device stops getting the person's notifications.
+  await disablePush().catch(console.error)
+  return supabase.auth.signOut({ scope: 'local' })
+}
 
 export default function App() {
   // undefined while the saved session is being read, null when signed out

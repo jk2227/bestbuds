@@ -5,14 +5,18 @@ import { WORDING } from '../src/lib/notifications.js'
 
 const SHOWN = 10
 
+// One notification in words, or null for a kind this version doesn't know.
+export const lineFor = (n) =>
+  Object.hasOwn(WORDING, n.kind)
+    ? `${n.actor_name} ${WORDING[n.kind](n)}`.replace(/\s+/g, ' ')
+    : null
+
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 export function writeDigest({ name, token, items }, site) {
-  const known = items.filter((n) => Object.hasOwn(WORDING, n.kind))
+  const known = items.map(lineFor).filter(Boolean)
   if (known.length === 0) return null
-  const lines = known
-    .slice(0, SHOWN)
-    .map((n) => `${n.actor_name} ${WORDING[n.kind](n)}`.replace(/\s+/g, ' '))
+  const lines = known.slice(0, SHOWN)
   if (known.length > SHOWN) lines.push(`and ${known.length - SHOWN} more`)
   const others = known.length - 1
 

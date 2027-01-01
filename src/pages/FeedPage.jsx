@@ -4,6 +4,7 @@ import BirthdayPrompt from '../components/BirthdayPrompt'
 import Birthdays from '../components/Birthdays'
 import Composer from '../components/Composer'
 import PokeNotices from '../components/PokeNotices'
+import PushPrompt from '../components/PushPrompt'
 import PostList from '../components/PostList'
 import Suggestions from '../components/Suggestions'
 import { useSession } from '../lib/session'
@@ -16,6 +17,7 @@ export default function FeedPage() {
     <>
       <PokeNotices />
       <Birthdays />
+      <PushPrompt />
       <BirthdayPrompt />
       <Composer onPosted={() => setVersion((v) => v + 1)} />
       <Suggestions limit={3} />
