@@ -1,4 +1,4 @@
-# sixdegrees
+# pals
 
 A small social network: Google sign-in, friends, posts with text and photos, tagging, likes, comments, statuses, pokes, and a feed.
 Vite + React, Supabase (auth, Postgres, storage), hosted on Vercel.
@@ -34,7 +34,7 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Comments can be deleted by their writer or the post's author
 - Shared links only open for people who could already see the post
 - Friend requests, friendships and pokes: the two people involved
-- Deleting an account removes everything in sixdegrees but not the login, which other apps share
+- Deleting an account removes everything in pals but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 
 Photos are shrunk to 1600px JPEGs in the browser, which also strips location data.

@@ -1,4 +1,4 @@
--- sixdegrees schema. Run once in the Supabase SQL editor.
+-- pals schema. Run once in the Supabase SQL editor.
 --
 -- It is one transaction and never uses "if not exists", so if a name is already
 -- taken in the project it fails without changing anything.
@@ -137,7 +137,7 @@ alter table public.post_tags enable row level security;
 create policy "signed-in users see profiles" on public.profiles
   for select to authenticated using (true);
 
--- Deletes the sixdegrees account only. The auth.users login stays, because other apps
+-- Deletes the pals account only. The auth.users login stays, because other apps
 -- in the project may use it and deleting it would cascade into their data.
 create policy "delete own profile" on public.profiles
   for delete to authenticated
