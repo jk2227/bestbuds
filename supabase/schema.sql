@@ -1,0 +1,258 @@
+-- ogfb schema. Run once in the Supabase SQL editor.
+--
+-- It is one transaction and never uses "if not exists", so if a name is already
+-- taken in the project it fails without changing anything.
+--
+-- Who can see what (enforced here, not in the client):
+--   profiles     any signed-in user
+--   friendships  the two people involved
+--   posts        the author, the author's friends, and anyone tagged
+--   photos       whoever can see the post they are in
+--
+-- There is deliberately no trigger on auth.users: if the project is shared with
+-- another app, that app's users don't get a profile here until they sign in here.
+
+begin;
+
+-- Tables ---------------------------------------------------------------------
+
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  avatar_url text,
+  created_at timestamptz not null default now()
+);
+
+create table public.friendships (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references public.profiles (id) on delete cascade,
+  addressee_id uuid not null references public.profiles (id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted')),
+  created_at timestamptz not null default now(),
+  check (requester_id <> addressee_id)
+);
+
+-- One row per pair of people, whichever of them asked first.
+create unique index friendships_pair_key on public.friendships
+  (least(requester_id, addressee_id), greatest(requester_id, addressee_id));
+create index friendships_requester_idx on public.friendships (requester_id);
+create index friendships_addressee_idx on public.friendships (addressee_id);
+
+create table public.posts (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references public.profiles (id) on delete cascade,
+  body text not null default '' check (char_length(body) <= 5000),
+  -- Object paths in the post-photos bucket: "<author id>/<random>.jpg"
+  photos text[] not null default '{}' check (cardinality(photos) <= 10),
+  created_at timestamptz not null default now(),
+  check (btrim(body) <> '' or cardinality(photos) > 0)
+);
+
+create index posts_created_idx on public.posts (created_at desc);
+create index posts_author_idx on public.posts (author_id, created_at desc);
+create index posts_photos_idx on public.posts using gin (photos);
+
+create table public.post_tags (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  primary key (post_id, user_id)
+);
+
+create index post_tags_user_idx on public.post_tags (user_id);
+
+-- Helpers --------------------------------------------------------------------
+-- Security definer so policies can use them without recursing into each other.
+-- Both only ever answer for the caller.
+
+create function public.my_friend_ids()
+returns setof uuid
+language sql stable security definer set search_path = ''
+as $$
+  select case when requester_id = auth.uid() then addressee_id else requester_id end
+    from public.friendships
+   where status = 'accepted'
+     and auth.uid() in (requester_id, addressee_id);
+$$;
+
+create function public.my_tagged_post_ids()
+returns setof uuid
+language sql stable security definer set search_path = ''
+as $$
+  select post_id from public.post_tags where user_id = auth.uid();
+$$;
+
+-- Creates the caller's profile from their Google account on first sign-in.
+create function public.ensure_profile()
+returns public.profiles
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  result public.profiles;
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+
+  insert into public.profiles (id, name, avatar_url)
+  select u.id,
+         left(coalesce(nullif(btrim(u.raw_user_meta_data ->> 'full_name'), ''), 'New member'), 80),
+         case when u.raw_user_meta_data ->> 'avatar_url' like 'https://lh3.googleusercontent.com/%'
+              then u.raw_user_meta_data ->> 'avatar_url' end
+    from auth.users u
+   where u.id = auth.uid()
+  on conflict (id) do nothing;
+
+  select * into result from public.profiles where id = auth.uid();
+  return result;
+end;
+$$;
+
+-- Creates a post and its tags together, so a rejected tag leaves no post behind.
+-- Security invoker: the policies below still apply.
+create function public.create_post(p_body text, p_photos text[], p_tags uuid[])
+returns uuid
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  new_id uuid;
+begin
+  insert into public.posts (author_id, body, photos)
+  values (auth.uid(), btrim(coalesce(p_body, '')), coalesce(p_photos, '{}'))
+  returning id into new_id;
+
+  insert into public.post_tags (post_id, user_id)
+  select new_id, t from (select distinct unnest(coalesce(p_tags, '{}')) as t) tags;
+
+  return new_id;
+end;
+$$;
+
+-- Row level security ---------------------------------------------------------
+
+alter table public.profiles enable row level security;
+alter table public.friendships enable row level security;
+alter table public.posts enable row level security;
+alter table public.post_tags enable row level security;
+
+create policy "signed-in users see profiles" on public.profiles
+  for select to authenticated using (true);
+
+create policy "see own friendships" on public.friendships
+  for select to authenticated
+  using ((select auth.uid()) in (requester_id, addressee_id));
+
+create policy "send friend requests" on public.friendships
+  for insert to authenticated
+  with check (requester_id = (select auth.uid()) and status = 'pending');
+
+create policy "accept requests sent to you" on public.friendships
+  for update to authenticated
+  using (addressee_id = (select auth.uid()))
+  with check (addressee_id = (select auth.uid()) and status = 'accepted');
+
+create policy "cancel, decline or unfriend" on public.friendships
+  for delete to authenticated
+  using ((select auth.uid()) in (requester_id, addressee_id));
+
+create policy "see own, friends' and tagged posts" on public.posts
+  for select to authenticated
+  using (
+    author_id = (select auth.uid())
+    or author_id in (select public.my_friend_ids())
+    or id in (select public.my_tagged_post_ids())
+  );
+
+-- The photo check stops someone "posting" another person's photo path to gain
+-- access to it through the storage policy.
+create policy "post as yourself with your own photos" on public.posts
+  for insert to authenticated
+  with check (
+    author_id = (select auth.uid())
+    and not exists (
+      select 1 from unnest(photos) as photo
+       where split_part(photo, '/', 1) <> (select auth.uid())::text
+    )
+  );
+
+create policy "delete own posts" on public.posts
+  for delete to authenticated
+  using (author_id = (select auth.uid()));
+
+-- The subquery on posts is itself filtered by the posts policy.
+create policy "see tags on visible posts" on public.post_tags
+  for select to authenticated
+  using (exists (select 1 from public.posts p where p.id = post_id));
+
+create policy "tag friends in your own posts" on public.post_tags
+  for insert to authenticated
+  with check (
+    user_id in (select public.my_friend_ids())
+    and exists (
+      select 1 from public.posts p
+       where p.id = post_id and p.author_id = (select auth.uid())
+    )
+  );
+
+create policy "author or tagged person removes a tag" on public.post_tags
+  for delete to authenticated
+  using (
+    user_id = (select auth.uid())
+    or exists (
+      select 1 from public.posts p
+       where p.id = post_id and p.author_id = (select auth.uid())
+    )
+  );
+
+-- Grants: only the operations the app uses -----------------------------------
+
+revoke all on public.profiles, public.friendships, public.posts, public.post_tags
+  from public, anon, authenticated;
+
+grant select on public.profiles to authenticated;
+grant select, delete on public.friendships to authenticated;
+grant insert (requester_id, addressee_id) on public.friendships to authenticated;
+grant update (status) on public.friendships to authenticated;
+grant select, delete on public.posts to authenticated;
+grant insert (author_id, body, photos) on public.posts to authenticated;
+grant select, insert, delete on public.post_tags to authenticated;
+
+revoke all on function
+  public.my_friend_ids(), public.my_tagged_post_ids(), public.ensure_profile(),
+  public.create_post(text, text[], uuid[])
+  from public, anon;
+grant execute on function
+  public.my_friend_ids(), public.my_tagged_post_ids(), public.ensure_profile(),
+  public.create_post(text, text[], uuid[])
+  to authenticated;
+
+-- Photo storage --------------------------------------------------------------
+-- Private bucket; the client shows photos through short-lived signed URLs.
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('post-photos', 'post-photos', false, 5242880, array['image/jpeg']);
+
+create policy "ogfb: upload to own folder" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'post-photos'
+    and split_part(name, '/', 1) = (select auth.uid())::text
+  );
+
+create policy "ogfb: see photos in visible posts" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'post-photos'
+    and (
+      split_part(name, '/', 1) = (select auth.uid())::text
+      or exists (select 1 from public.posts p where p.photos @> array[objects.name])
+    )
+  );
+
+create policy "ogfb: delete own photos" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'post-photos'
+    and split_part(name, '/', 1) = (select auth.uid())::text
+  );
+
+commit;
