@@ -163,6 +163,9 @@ legend { padding: 0; }
 .friend-grid:empty { display: none; }
 .friend-grid a { display: grid; gap: 4px; justify-items: center; text-align: center; font-size: 13px; overflow-wrap: anywhere; }
 .show-all { justify-self: start; }
+.gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.gallery img { display: block; width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover; }
+.chip[aria-pressed='true'] { border-color: var(--brand); font-weight: 600; }
 
 /* Composer */
 .composer-actions { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -228,6 +228,41 @@ export async function listPosts({ profileId, before } = {}) {
   return withPhotoUrls(await run(query))
 }
 
+// Photos from posts a person wrote ('uploaded'), is tagged in ('tagged'), or both
+// ('all'), newest first. Again only from posts the caller may see. next is where the
+// following page starts, or null.
+export async function listPhotos({ personId, kind, before }) {
+  const page = (columns) => {
+    const query = supabase
+      .from('posts')
+      .select(columns)
+      .neq('photos', '{}')
+      .order('created_at', { ascending: false })
+      .limit(PAGE_SIZE)
+    return before ? query.lt('created_at', before) : query
+  }
+  const columns = 'id, photos, created_at'
+  const [uploaded, tagged] = await Promise.all([
+    kind === 'tagged' ? [] : run(page(columns).eq('author_id', personId)),
+    kind === 'uploaded'
+      ? []
+      : run(page(`${columns}, post_tags!inner(user_id)`).eq('post_tags.user_id', personId)),
+  ])
+  // Nobody can be tagged in their own post, so these never overlap.
+  const both = [...uploaded, ...tagged].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+  const posts = both.slice(0, PAGE_SIZE)
+  const full = [uploaded, tagged].some((list) => list.length === PAGE_SIZE)
+  const links = await getPhotoLinks(posts)
+  return {
+    photos: posts.flatMap((post) =>
+      post.photos
+        .filter((path) => links.has(path))
+        .map((path) => ({ path, postId: post.id, small: links.get(path).small })),
+    ),
+    next: full || both.length > PAGE_SIZE ? posts.at(-1).created_at : null,
+  }
+}
+
 const flattenLikes = (c) => ({ ...c, likes: c.likes.map((l) => l.person) })
 
 async function withPhotoUrls(posts) {

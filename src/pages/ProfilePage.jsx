@@ -6,6 +6,7 @@ import ConfirmButton from '../components/ConfirmButton'
 import EditProfile from '../components/EditProfile'
 import FriendButton from '../components/FriendButton'
 import FriendList from '../components/FriendList'
+import PhotoGallery from '../components/PhotoGallery'
 import PostList from '../components/PostList'
 import ShareButton from '../components/ShareButton'
 import StatusBubble from '../components/StatusBubble'
@@ -83,6 +84,7 @@ function Profile({ id }) {
         )}
       </section>
       {(isMe || isFriend) && <FriendList person={person} />}
+      <PhotoGallery key={`photos-${isFriend}-${version}`} person={person} isMe={isMe} />
       {(isMe || isFriend) && (
         <Composer wall={isMe ? undefined : person} onPosted={() => setVersion((v) => v + 1)} />
       )}
