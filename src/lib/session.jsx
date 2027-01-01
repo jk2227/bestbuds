@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import * as api from './api'
 
+const POLL_MS = 60_000
+
 const SessionContext = createContext(null)
 export const useSession = () => useContext(SessionContext)
 
@@ -9,13 +11,20 @@ export function SessionProvider({ signOut, children }) {
   const [me, setMe] = useState(null)
   const [friendships, setFriendships] = useState([])
   const [pokeRows, setPokeRows] = useState([])
+  const [notifications, setNotifications] = useState([])
   const [error, setError] = useState(null)
 
   // Friendships and pokes together: both change who can do what to whom.
+  // Notifications come along because answering a request or poke removes one.
   const reloadFriends = useCallback(async () => {
-    const [friendships, pokes] = await Promise.all([api.listFriendships(), api.listPokes()])
+    const [friendships, pokes, notifications] = await Promise.all([
+      api.listFriendships(),
+      api.listPokes(),
+      api.listNotifications(),
+    ])
     setFriendships(friendships)
     setPokeRows(pokes)
+    setNotifications(notifications)
   }, [])
 
   const load = useCallback(async () => {
@@ -34,12 +43,32 @@ export function SessionProvider({ signOut, children }) {
     load()
   }, [load])
 
-  // Pick up requests and acceptances that happened while the tab was away.
+  // Keep up with what other people do: on returning to the tab, and every
+  // minute while it's visible.
   useEffect(() => {
-    const onFocus = () => reloadFriends().catch(console.error)
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    const refresh = () => reloadFriends().catch(console.error)
+    const timer = setInterval(() => document.visibilityState === 'visible' && refresh(), POLL_MS)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
   }, [reloadFriends])
+
+  const markNotificationsSeen = useCallback(async () => {
+    if (!notifications.length) return
+    setNotifications((list) => list.map((n) => ({ ...n, unread: false })))
+    // Newest first, so this covers exactly what's on screen.
+    await api.markNotificationsSeen(notifications[0].created_at).catch(console.error)
+  }, [notifications])
+
+  const unreadCount = notifications.filter((n) => n.unread).length
+  useEffect(() => {
+    document.title = unreadCount ? `(${unreadCount}) bestbuds` : 'bestbuds'
+    return () => {
+      document.title = 'bestbuds'
+    }
+  }, [unreadCount])
 
   const value = useMemo(() => {
     if (!me) return null
@@ -57,6 +86,9 @@ export function SessionProvider({ signOut, children }) {
       me,
       signOut,
       reloadFriends,
+      notifications,
+      unreadCount,
+      markNotificationsSeen,
       friends: inState('friends'),
       received: inState('received'),
       sent: inState('sent'),
@@ -66,7 +98,16 @@ export function SessionProvider({ signOut, children }) {
       },
       linkTo: (personId) => links.find((l) => l.person.id === personId),
     }
-  }, [me, friendships, pokeRows, reloadFriends, signOut])
+  }, [
+    me,
+    friendships,
+    pokeRows,
+    notifications,
+    unreadCount,
+    markNotificationsSeen,
+    reloadFriends,
+    signOut,
+  ])
 
   if (error) {
     return (

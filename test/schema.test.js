@@ -220,10 +220,12 @@ test('comments are deleted by their writer or the post author; likes only by the
   assert.deepEqual(await as(ANN, 'select * from post_likes'), [])
 })
 
-test('the social-features migration is the same SQL as schema.sql', async () => {
-  const migration = await read('../supabase/2027-01-01-social-features.sql')
-  const body = migration.split('begin;')[1].split('commit;')[0].trim()
-  assert.ok((await read('../supabase/schema.sql')).includes(body))
+test('the feature migrations are the same SQL as schema.sql', async () => {
+  const schema = await read('../supabase/schema.sql')
+  for (const name of ['social-features', 'notifications']) {
+    const migration = await read(`../supabase/2027-01-01-${name}.sql`)
+    assert.ok(schema.includes(migration.split('\nbegin;\n')[1].split('\ncommit;')[0].trim()), name)
+  }
 })
 
 test('a status is a friends-only post that the profile points to', async () => {
@@ -267,4 +269,40 @@ test('pokes: friends only, one at a time, answered by poking back', async () => 
   await poke(BEN, ANN)
   await as(ANN, 'delete from friendships')
   assert.deepEqual(await seen(ANN), [], 'hidden after unfriending')
+})
+
+test('notifications cover what others did to you, and only you see them', async () => {
+  const list = async (who) =>
+    (await as(who, 'select * from my_notifications()')).map((n) => `${n.kind}:${n.actor_name}${n.unread ? '*' : ''}`).sort()
+  await request(ANN, BEN)
+  assert.deepEqual(await list(BEN), ['request:Ann*'])
+  assert.deepEqual(await list(ANN), [])
+  await accept(BEN)
+  assert.deepEqual(await list(BEN), [], 'answered requests go away')
+  assert.deepEqual(await list(ANN), ['accepted:Ben*'])
+
+  const id = await post(ANN, 'hello', [], [BEN])
+  for (const who of [ANN, BEN]) {
+    await as(who, 'insert into post_likes (post_id, user_id) values ($1, $2)', [id, who])
+    await as(who, `insert into post_comments (post_id, author_id, body) values ($1, $2, 'yo')`, [id, who])
+  }
+  await as(BEN, 'select poke($1)', [ANN])
+  assert.deepEqual(await list(ANN), ['accepted:Ben*', 'comment:Ben*', 'like:Ben*', 'poke:Ben*'], 'not your own actions')
+  assert.deepEqual(await list(BEN), ['tag:Ann*'])
+  assert.deepEqual(await list(CAT), [])
+
+  const newest = (await as(ANN, 'select max(created_at) as t from my_notifications()'))[0].t
+  await db.query(`update pokes set created_at = now() + interval '1 second'`)
+  await as(ANN, 'select mark_notifications_seen($1)', [newest])
+  await as(BEN, 'delete from post_likes where user_id = $1', [BEN])
+  const after = await list(ANN)
+  assert.ok(after.includes('poke:Ben*'), 'newer than what was shown stays unread')
+  assert.ok(!after.some((n) => n.startsWith('like')), 'an unlike takes its notification away')
+  await as(ANN, `select mark_notifications_seen('2000-01-01')`)
+  assert.ok((await list(ANN)).includes('accepted:Ben'), 'the marker never moves back')
+
+  assert.deepEqual(await as(BEN, 'select * from notification_reads'), [])
+  await assert.rejects(as(BEN, `insert into notification_reads values ($1, now())`, [ANN]), /permission denied/)
+  await assert.rejects(as(BEN, 'update friendships set accepted_at = now()'), /permission denied/)
+  await assert.rejects(as(null, 'select * from my_notifications()'), /permission denied/)
 })

@@ -94,6 +94,19 @@ export const poke = (personId) => run(supabase.rpc('poke', { p_to: personId }))
 export const dismissPoke = (from, me) =>
   run(supabase.from('pokes').delete().eq('from_id', from).eq('to_id', me))
 
+// Notifications ----------------------------------------------------------------
+
+export async function listNotifications() {
+  const rows = await run(supabase.rpc('my_notifications'))
+  return rows.map(({ actor_id, actor_name, actor_avatar_url, ...n }) => ({
+    ...n,
+    actor: { id: actor_id, name: actor_name, avatar_url: actor_avatar_url },
+  }))
+}
+
+export const markNotificationsSeen = (upTo) =>
+  run(supabase.rpc('mark_notifications_seen', { p_up_to: upTo }))
+
 // Posts ------------------------------------------------------------------------
 
 const selectPosts = () =>

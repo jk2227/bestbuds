@@ -6,6 +6,7 @@ import Layout from './components/Layout'
 import LoginPage, { takeReturnPath } from './pages/LoginPage'
 import FeedPage from './pages/FeedPage'
 import FriendsPage from './pages/FriendsPage'
+import NotificationsPage from './pages/NotificationsPage'
 import PostPage from './pages/PostPage'
 import ProfilePage from './pages/ProfilePage'
 
@@ -50,6 +51,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<FeedPage />} />
           <Route path="friends" element={<FriendsPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="posts/:id" element={<PostPage />} />
           <Route path="people/:id" element={<ProfilePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
