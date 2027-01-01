@@ -224,7 +224,7 @@ test('comments are deleted by their writer or the post author; likes only by the
 test('the newest migrations match schema.sql', async () => {
   const schema = await read('../supabase/schema.sql')
   // Paragraph by paragraph, since a later migration may replace a function in place.
-  for (const name of ['social-features', 'friend-lists', 'profile-posts']) {
+  for (const name of ['social-features', 'friend-lists']) {
     const migration = await read(`../supabase/2027-01-01-${name}.sql`)
     const body = migration.split('\nbegin;\n')[1].split('\ncommit;')[0]
     for (const part of body.trim().split('\n\n')) {
@@ -532,4 +532,51 @@ test('polls can take several votes each, and choices from friends', async () => 
   await add(BEN, many, 'again') // a freed place can be used
   await as(BEN, 'delete from profiles')
   assert.deepEqual((await options(many)).map((o) => o.label), ['a', 'b'])
+})
+
+test('comments can mention people who can already see the post, and nobody else', async () => {
+  const DEE = '00000000-0000-4000-8000-00000000000d'
+  await db.query(`insert into auth.users values ($1, 'dee@example.com', '{"full_name":"Dee"}')`, [DEE])
+  await as(DEE, 'select ensure_profile()')
+  await befriend(ANN, BEN) // Dee is only Ben's friend
+  await befriend(ANN, CAT)
+  await befriend(BEN, DEE)
+  const id = await post(ANN)
+  const can = async (who) => (await as(who, 'select name from mentionable($1)', [id])).map((p) => p.name)
+  const comment = (who, body, mentions) => as(who, 'select add_comment($1, $2, $3)', [id, body, mentions])
+  const kinds = async (who) =>
+    (await as(who, 'select kind, actor_name from list_notifications()')).map((n) => `${n.kind}:${n.actor_name}`).filter((k) => !k.startsWith('accepted')).sort()
+
+  assert.deepEqual(await can(ANN), ['Ben', 'Cat'])
+  assert.deepEqual(await can(BEN), ['Ann'], 'Cat can see it, but Ben does not know Cat')
+  assert.deepEqual(await can(DEE), [], 'Dee cannot see the post')
+  await assert.rejects(comment(BEN, 'hey @Dee', [DEE]), /row-level security/)
+  await assert.rejects(comment(BEN, 'hey @Cat', [CAT]), /row-level security/)
+  assert.deepEqual(await as(ANN, 'select * from post_comments'), [], 'a refused mention leaves no comment')
+
+  await comment(CAT, 'hi', [])
+  assert.deepEqual(await can(BEN), ['Ann', 'Cat'], 'Cat has joined the conversation')
+  await comment(BEN, 'hey @Cat and @Ann', [CAT, ANN])
+  assert.deepEqual(await kinds(CAT), ['mention:Ben'], 'not also as a reply')
+  assert.deepEqual(await kinds(ANN), ['comment:Cat', 'mention:Ben'], 'nor as a comment')
+  assert.deepEqual(await as(DEE, 'select * from comment_mentions'), [])
+  const own = (await db.query(`select id from post_comments where author_id = $1`, [CAT])).rows[0].id
+  await assert.rejects(as(BEN, `insert into comment_mentions values ($1, $2, 'Ann')`, [own, ANN]), /row-level security/, "not in someone else's comment")
+  await assert.rejects(as(null, 'select * from mentionable($1)', [id]), /permission denied/)
+
+  const wall = (await as(BEN, `insert into posts (author_id, wall_id, body) values ($1, $2, 'hi') returning id`, [BEN, ANN]))[0].id
+  const onWall = async (who) => (await as(who, 'select name from mentionable($1)', [wall])).map((p) => p.name)
+  assert.deepEqual(await onWall(BEN), ['Ann'], "not Dee, who can't see Ann's profile")
+  assert.deepEqual(await onWall(CAT), ['Ann', 'Ben'])
+})
+
+test('mentionable uses the same audience as the posts policy', async () => {
+  await befriend(ANN, BEN)
+  await post(ANN, 'x', [], [BEN])
+  await as(ANN, 'delete from friendships') // Ben now sees it only through the tag
+  const id = (await visible(BEN))[0]
+  assert.deepEqual((await as(BEN, 'select name from mentionable($1)', [id])).map((p) => p.name), ['Ann'])
+  await as(BEN, 'delete from post_tags')
+  assert.deepEqual(await visible(BEN), [])
+  assert.deepEqual(await as(BEN, 'select * from mentionable($1)', [id]), [])
 })

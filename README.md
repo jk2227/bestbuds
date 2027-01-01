@@ -35,6 +35,7 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Posts on someone's profile: the writer, that person and that person's friends. Either of the two can
   delete it
 - Likes and comments: whoever can see the post, who can also add their own and like comments
+- Only people who can already see a post can be mentioned in its comments
 - Comments can be deleted by their writer, the post's author, or the owner of the profile it's on
 - Notifications are worked out from the same data and shown only to the person they're for
 - Shared links only open for people who could already see the post

@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as api from '../lib/api'
 import { formatTime } from '../lib/format'
+import { splitMentions } from '../lib/mentions'
 import { useSession } from '../lib/session'
 import Avatar from './Avatar'
 import ConfirmButton from './ConfirmButton'
+import MentionInput from './MentionInput'
 
 const SHOWN = 3
 
@@ -37,10 +39,25 @@ export function LikeSummary({ likes }) {
   )
 }
 
+function CommentText({ comment }) {
+  const people = new Map(comment.mentions.map((m) => [m.label, m.person]))
+  return splitMentions(comment.body, [...people.keys()]).map((part, i) =>
+    typeof part === 'string' ? (
+      part
+    ) : (
+      <Link key={i} className="mention" to={`/people/${people.get(part.name).id}`}>
+        @{people.get(part.name).name}
+      </Link>
+    ),
+  )
+}
+
 export function Comments({ post, writing, onChanged }) {
   const { me } = useSession()
   const [showAll, setShowAll] = useState(false)
   const [body, setBody] = useState('')
+  const [people, setPeople] = useState(null) // who can be mentioned, once "@" is typed
+  const [picked, setPicked] = useState({}) // name -> id, for two people with one name
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const { comments } = post
@@ -61,8 +78,16 @@ export function Comments({ post, writing, onChanged }) {
   const submit = (e) => {
     e.preventDefault()
     act(async () => {
-      const comment = await api.addComment(post.id, me.id, body.trim())
+      const names = splitMentions(
+        body,
+        (people ?? []).map((p) => p.name),
+      ).map((part) => part.name)
+      const ids = names
+        .filter(Boolean)
+        .map((name) => picked[name] ?? people.find((p) => p.name === name).id)
+      const comment = await api.addComment(post.id, body.trim(), [...new Set(ids)])
       setBody('')
+      setPicked({})
       onChanged((p) => ({ ...p, comments: [...p.comments, comment] }))
     })
   }
@@ -104,7 +129,7 @@ export function Comments({ post, writing, onChanged }) {
                 <Link className="comment-author" to={`/people/${comment.author.id}`}>
                   {comment.author.name}
                 </Link>{' '}
-                {comment.body}
+                <CommentText comment={comment} />
               </p>
               <p className="post-meta">
                 <time dateTime={comment.created_at}>{formatTime(comment.created_at)}</time>
@@ -131,11 +156,14 @@ export function Comments({ post, writing, onChanged }) {
         )
       })}
       <form className="search" onSubmit={submit}>
-        <input
-          type="text"
+        <MentionInput
+          postId={post.id}
           value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Write a comment"
+          onChange={setBody}
+          people={people}
+          onPeople={setPeople}
+          onPick={(p) => setPicked((old) => ({ ...old, [p.name]: p.id }))}
+          placeholder="Write a comment. Use @ to mention someone"
           aria-label="Write a comment"
           maxLength={1000}
           autoFocus={writing}

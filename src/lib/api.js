@@ -13,7 +13,8 @@ import { supabase } from './supabase'
 
 const PERSON = 'id, name, avatar_url'
 const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON}),
-  likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON}))`
+  likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON})),
+  mentions:comment_mentions(label, person:profiles!comment_mentions_user_id_fkey(id, name))`
 const POST = `id, kind, body, photos, created_at, edited_at, poll_multiple, poll_open,
   author:profiles!posts_author_id_fkey(${PERSON}),
   wall:profiles!posts_wall_id_fkey(${PERSON}),
@@ -262,15 +263,15 @@ export const unlikePost = (postId, me) =>
 export const unlikeComment = (commentId, me) =>
   run(supabase.from('comment_likes').delete().eq('comment_id', commentId).eq('user_id', me))
 
-export async function addComment(postId, me, body) {
-  const comment = await run(
-    supabase
-      .from('post_comments')
-      .insert({ post_id: postId, author_id: me, body })
-      .select(COMMENT)
-      .single(),
+// People who can see the post, for mentioning them in a comment.
+export const listMentionable = (postId) => run(supabase.rpc('mentionable', { p_post: postId }))
+
+export async function addComment(postId, body, mentionIds) {
+  const id = await run(
+    supabase.rpc('add_comment', { p_post: postId, p_body: body, p_mentions: mentionIds }),
   )
-  return flattenLikes(comment)
+  const comment = supabase.from('post_comments').select(COMMENT).eq('id', id).single()
+  return flattenLikes(await run(comment))
 }
 
 export const deleteComment = (id) => run(supabase.from('post_comments').delete().eq('id', id))

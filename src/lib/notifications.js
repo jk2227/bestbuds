@@ -10,6 +10,7 @@ export const WORDING = {
     `also commented on ${n.post_author_name ? `${n.post_author_name}'s` : 'their own'} ${n.post_kind}`,
   wall: () => 'posted on your profile',
   wall_comment: () => 'commented on a post on your profile',
+  mention: () => 'mentioned you in a comment',
   comment_like: () => 'liked your comment',
   tag: () => 'tagged you in a post',
 }
