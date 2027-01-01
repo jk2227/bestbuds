@@ -29,7 +29,7 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 
 - Names and avatars: anyone signed in
 - Posts and their photos: the author, the author's friends, and anyone tagged
-- Likes and comments: whoever can see the post, who can also add their own
+- Likes and comments: whoever can see the post, who can also add their own and like comments
 - Comments can be deleted by their writer or the post's author
 - Notifications are worked out from the same data and shown only to the person they're for
 - Shared links only open for people who could already see the post

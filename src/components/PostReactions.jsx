@@ -16,9 +16,11 @@ export function LikeSummary({ likes }) {
   const others = likes.filter((p) => p.id !== me.id)
   const names = [
     ...(mine ? ['You'] : []),
-    ...others
-      .slice(0, 2)
-      .map((p) => <Link key={p.id} to={`/people/${p.id}`}>{p.name}</Link>),
+    ...others.slice(0, 2).map((p) => (
+      <Link key={p.id} to={`/people/${p.id}`}>
+        {p.name}
+      </Link>
+    )),
   ]
   const extra = others.length - 2
   if (extra > 0) names.push(`${extra} ${extra === 1 ? 'other' : 'others'}`)
@@ -71,6 +73,19 @@ export function Comments({ post, writing, onChanged }) {
       onChanged((p) => ({ ...p, comments: p.comments.filter((c) => c.id !== comment.id) }))
     })
 
+  const toggleLike = (comment, liked) =>
+    act(async () => {
+      await (liked ? api.unlikeComment : api.likeComment)(comment.id, me.id)
+      onChanged((p) => ({
+        ...p,
+        comments: p.comments.map((c) => {
+          if (c.id !== comment.id) return c
+          const others = c.likes.filter((l) => l.id !== me.id)
+          return { ...c, likes: liked ? others : [...others, me] }
+        }),
+      }))
+    })
+
   const visible = showAll ? comments : comments.slice(-SHOWN)
   return (
     <section className="comments" aria-label="Comments">
@@ -79,30 +94,42 @@ export function Comments({ post, writing, onChanged }) {
           View all {comments.length} comments
         </button>
       )}
-      {visible.map((comment) => (
-        <div className="comment" key={comment.id}>
-          <Avatar person={comment.author} size={28} />
-          <div>
-            <p className="post-body">
-              <Link className="comment-author" to={`/people/${comment.author.id}`}>
-                {comment.author.name}
-              </Link>{' '}
-              {comment.body}
-            </p>
-            <p className="post-meta">
-              <time dateTime={comment.created_at}>{formatTime(comment.created_at)}</time>
-              {(comment.author.id === me.id || post.author.id === me.id) && (
-                <ConfirmButton
-                  label="Delete"
-                  question="Delete this comment?"
+      {visible.map((comment) => {
+        const liked = comment.likes.some((l) => l.id === me.id)
+        return (
+          <div className="comment" key={comment.id}>
+            <Avatar person={comment.author} size={28} />
+            <div>
+              <p className="post-body">
+                <Link className="comment-author" to={`/people/${comment.author.id}`}>
+                  {comment.author.name}
+                </Link>{' '}
+                {comment.body}
+              </p>
+              <p className="post-meta">
+                <time dateTime={comment.created_at}>{formatTime(comment.created_at)}</time>
+                <button
+                  className="link"
                   disabled={busy}
-                  onConfirm={() => remove(comment)}
-                />
-              )}
-            </p>
+                  aria-label={`${liked ? 'Unlike' : 'Like'} ${comment.author.name}'s comment`}
+                  onClick={() => toggleLike(comment, liked)}
+                >
+                  {liked ? 'Unlike' : 'Like'}
+                </button>
+                {(comment.author.id === me.id || post.author.id === me.id) && (
+                  <ConfirmButton
+                    label="Delete"
+                    question="Delete this comment?"
+                    disabled={busy}
+                    onConfirm={() => remove(comment)}
+                  />
+                )}
+              </p>
+              <LikeSummary likes={comment.likes} />
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
       <form className="search" onSubmit={submit}>
         <input
           type="text"

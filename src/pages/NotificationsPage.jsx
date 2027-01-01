@@ -14,6 +14,7 @@ const WORDING = {
   poke: () => 'poked you',
   like: (n) => `liked your ${n.post_kind}`,
   comment: (n) => `commented on your ${n.post_kind}`,
+  comment_like: () => 'liked your comment',
   tag: () => 'tagged you in a post',
 }
 

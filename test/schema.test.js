@@ -220,11 +220,16 @@ test('comments are deleted by their writer or the post author; likes only by the
   assert.deepEqual(await as(ANN, 'select * from post_likes'), [])
 })
 
-test('the feature migrations are the same SQL as schema.sql', async () => {
+test('the newest migrations match schema.sql', async () => {
   const schema = await read('../supabase/schema.sql')
-  for (const name of ['social-features', 'notifications']) {
+  // Paragraph by paragraph, since a later migration may replace a function in place.
+  for (const name of ['social-features', 'comment-likes']) {
     const migration = await read(`../supabase/2027-01-01-${name}.sql`)
-    assert.ok(schema.includes(migration.split('\nbegin;\n')[1].split('\ncommit;')[0].trim()), name)
+    const body = migration.split('\nbegin;\n')[1].split('\ncommit;')[0]
+    for (const part of body.trim().split('\n\n')) {
+      const sql = part.trim().replace('create or replace function', 'create function')
+      assert.ok(schema.includes(sql), `${name}: ${sql.slice(0, 80)}`)
+    }
   }
 })
 
@@ -305,4 +310,24 @@ test('notifications cover what others did to you, and only you see them', async 
   await assert.rejects(as(BEN, `insert into notification_reads values ($1, now())`, [ANN]), /permission denied/)
   await assert.rejects(as(BEN, 'update friendships set accepted_at = now()'), /permission denied/)
   await assert.rejects(as(null, 'select * from my_notifications()'), /permission denied/)
+})
+
+test('comment likes follow the comment, and tell its writer', async () => {
+  await befriend(ANN, BEN)
+  const id = await post(ANN)
+  const comment = (await as(BEN, `insert into post_comments (post_id, author_id, body) values ($1, $2, 'yo') returning id`, [id, BEN]))[0].id
+  const like = (who, as_ = who) => as(who, 'insert into comment_likes (comment_id, user_id) values ($1, $2)', [comment, as_])
+  const kinds = async (who) => (await as(who, 'select kind, excerpt from my_notifications()')).map((n) => `${n.kind}:${n.excerpt}`)
+  await assert.rejects(like(CAT), /row-level security/)
+  await assert.rejects(like(ANN, BEN), /row-level security/)
+  await assert.rejects(as(null, 'select * from comment_likes'), /permission denied/)
+  await like(ANN)
+  await like(BEN)
+  await assert.rejects(like(ANN), /duplicate key/)
+  assert.deepEqual(await as(CAT, 'select * from comment_likes'), [])
+  assert.deepEqual(await kinds(BEN), ['comment_like:yo'], 'your own like does not notify you')
+  assert.equal((await as(ANN, 'delete from comment_likes returning user_id')).length, 1, 'only your own')
+  assert.deepEqual(await kinds(BEN), [])
+  await as(ANN, 'delete from post_comments')
+  assert.equal((await db.query('select 1 from comment_likes')).rows.length, 0)
 })

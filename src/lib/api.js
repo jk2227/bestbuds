@@ -2,7 +2,8 @@ import { supabase } from './supabase'
 
 const BUCKET = 'post-photos'
 const PERSON = 'id, name, avatar_url'
-const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON})`
+const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON}),
+  likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON}))`
 const POST = `id, kind, body, photos, created_at,
   author:profiles!posts_author_id_fkey(${PERSON}),
   tags:post_tags(person:profiles!post_tags_user_id_fkey(${PERSON})),
@@ -130,6 +131,8 @@ export async function listPosts({ authorId, before } = {}) {
   return withPhotoUrls(await run(query))
 }
 
+const flattenLikes = (c) => ({ ...c, likes: c.likes.map((l) => l.person) })
+
 async function withPhotoUrls(posts) {
   const paths = posts.flatMap((p) => p.photos)
   const urls = new Map()
@@ -141,6 +144,7 @@ async function withPhotoUrls(posts) {
     ...p,
     tags: p.tags.map((t) => t.person),
     likes: p.likes.map((l) => l.person),
+    comments: p.comments.map(flattenLikes),
     photoUrls: p.photos.map((path) => urls.get(path)).filter(Boolean),
   }))
 }
@@ -172,8 +176,12 @@ export const removeTag = (postId, userId) =>
 
 // Likes and comments -----------------------------------------------------------
 
-export async function likePost(postId, me) {
-  const { error } = await supabase.from('post_likes').insert({ post_id: postId, user_id: me })
+export const likePost = (postId, me) => like('post_likes', { post_id: postId, user_id: me })
+export const likeComment = (commentId, me) =>
+  like('comment_likes', { comment_id: commentId, user_id: me })
+
+async function like(table, row) {
+  const { error } = await supabase.from(table).insert(row)
   // 23505: already liked, for example from another tab.
   if (error && error.code !== '23505') throw error
 }
@@ -181,14 +189,19 @@ export async function likePost(postId, me) {
 export const unlikePost = (postId, me) =>
   run(supabase.from('post_likes').delete().eq('post_id', postId).eq('user_id', me))
 
-export const addComment = (postId, me, body) =>
-  run(
+export const unlikeComment = (commentId, me) =>
+  run(supabase.from('comment_likes').delete().eq('comment_id', commentId).eq('user_id', me))
+
+export async function addComment(postId, me, body) {
+  const comment = await run(
     supabase
       .from('post_comments')
       .insert({ post_id: postId, author_id: me, body })
       .select(COMMENT)
       .single(),
   )
+  return flattenLikes(comment)
+}
 
 export const deleteComment = (id) => run(supabase.from('post_comments').delete().eq('id', id))
 

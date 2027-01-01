@@ -386,6 +386,39 @@ grant insert (from_id, to_id) on public.pokes to authenticated;
 revoke all on function public.set_status(text), public.poke(uuid) from public, anon;
 grant execute on function public.set_status(text), public.poke(uuid) to authenticated;
 
+-- Comment likes ---------------------------------------------------------------
+-- Same rule as post likes: if you can see the comment, you can like it.
+
+create table public.comment_likes (
+  comment_id uuid not null references public.post_comments (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (comment_id, user_id)
+);
+
+create index comment_likes_user_idx on public.comment_likes (user_id);
+
+alter table public.comment_likes enable row level security;
+
+create policy "see likes on visible comments" on public.comment_likes
+  for select to authenticated
+  using (exists (select 1 from public.post_comments c where c.id = comment_id));
+
+create policy "like visible comments as yourself" on public.comment_likes
+  for insert to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from public.post_comments c where c.id = comment_id)
+  );
+
+create policy "take back own comment likes" on public.comment_likes
+  for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+revoke all on public.comment_likes from public, anon, authenticated;
+grant select, delete on public.comment_likes to authenticated;
+grant insert (comment_id, user_id) on public.comment_likes to authenticated;
+
 -- Notifications ---------------------------------------------------------------
 -- Worked out from the tables above instead of stored, so undoing something (an
 -- unlike, a deleted comment) also removes its notification.
@@ -451,6 +484,12 @@ as $$
       select 'comment', c.author_id, p.id, p.kind, left(c.body, 100), c.created_at
         from public.post_comments c join public.posts p on p.id = c.post_id
        where p.author_id = auth.uid() and c.author_id <> auth.uid()
+      union all
+      select 'comment_like', l.user_id, p.id, p.kind, left(c.body, 100), l.created_at
+        from public.comment_likes l
+        join public.post_comments c on c.id = l.comment_id
+        join public.posts p on p.id = c.post_id
+       where c.author_id = auth.uid() and l.user_id <> auth.uid()
       union all
       select 'tag', p.author_id, p.id, p.kind, left(p.body, 100), p.created_at
         from public.post_tags t join public.posts p on p.id = t.post_id
