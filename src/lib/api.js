@@ -1,6 +1,8 @@
 import { WORDING } from './notifications'
 import {
+  deletePostWithPhotos,
   getPhotoLinks,
+  hasNewPhotos,
   removeAllPhotos,
   removePhotos,
   tidyAvatars,
@@ -14,6 +16,7 @@ const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_f
   likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON}))`
 const POST = `id, kind, body, photos, created_at, edited_at,
   author:profiles!posts_author_id_fkey(${PERSON}),
+  wall:profiles!posts_wall_id_fkey(${PERSON}),
   tags:post_tags(person:profiles!post_tags_user_id_fkey(${PERSON})),
   likes:post_likes(person:profiles!post_likes_user_id_fkey(${PERSON})),
   comments:post_comments(${COMMENT}),
@@ -76,6 +79,9 @@ export function searchPeople(text) {
 // is shared with other apps in the same Supabase project.
 export async function deleteAccount(me) {
   // Photos first: if this fails the account is still there to try again from.
+  // Posts others left on this profile go too, and their photos aren't in our folder.
+  const left = await run(supabase.from('posts').select('id, photos').eq('wall_id', me))
+  for (const post of left.filter(hasNewPhotos)) await deletePostWithPhotos(post.id)
   await removeAllPhotos(me)
   await run(supabase.from('profiles').delete().eq('id', me))
 }
@@ -158,10 +164,13 @@ export async function getPost(id) {
 }
 
 // Row level security limits this to posts the caller may see, so the feed is
-// simply "the newest posts". Pass authorId for one person's posts.
-export async function listPosts({ authorId, before } = {}) {
+// simply "the newest posts". Pass profileId for what's on one person's profile:
+// their own posts and ones left there by friends, but not ones they left elsewhere.
+export async function listPosts({ profileId, before } = {}) {
   let query = selectPosts().order('created_at', { ascending: false }).limit(PAGE_SIZE)
-  if (authorId) query = query.eq('author_id', authorId)
+  if (profileId) {
+    query = query.or(`and(author_id.eq.${profileId},wall_id.is.null),wall_id.eq.${profileId}`)
+  }
   if (before) query = query.lt('created_at', before)
   return withPhotoUrls(await run(query))
 }
@@ -183,10 +192,17 @@ async function withPhotoUrls(posts) {
   }))
 }
 
-export async function createPost({ body, photos, tagIds }) {
+// wallId: whose profile to leave it on. Those can't have tags.
+export async function createPost({ me, body, photos, tagIds, wallId }) {
   const paths = await uploadPhotos(photos)
   try {
-    await run(supabase.rpc('create_post', { p_body: body, p_photos: paths, p_tags: tagIds }))
+    await run(
+      wallId
+        ? supabase
+            .from('posts')
+            .insert({ author_id: me, wall_id: wallId, body: body.trim(), photos: paths })
+        : supabase.rpc('create_post', { p_body: body, p_photos: paths, p_tags: tagIds }),
+    )
   } catch (error) {
     await removePhotos(paths)
     throw error
@@ -205,6 +221,7 @@ export const editPost = (id, body) =>
   run(supabase.from('posts').update({ body }).eq('id', id).select('body, edited_at').single())
 
 export async function deletePost(post) {
+  if (hasNewPhotos(post)) return deletePostWithPhotos(post.id)
   await run(supabase.from('posts').delete().eq('id', post.id))
   await removePhotos(post.photos)
 }

@@ -19,9 +19,10 @@ export const thisHour = () => new Date(Math.floor(Date.now() / (HOUR * 1000)) * 
 
 // Supabase, always as the caller ------------------------------------------------
 
-export async function supabase(path, authorization) {
+export async function supabase(path, authorization, { method, headers } = {}) {
   const response = await fetch(process.env.VITE_SUPABASE_URL + path, {
-    headers: { authorization, apikey: process.env.VITE_SUPABASE_ANON_KEY },
+    method,
+    headers: { authorization, apikey: process.env.VITE_SUPABASE_ANON_KEY, ...headers },
   })
   if (response.status === 401 || response.status === 403) throw new HttpError(401, 'Not signed in')
   if (!response.ok) throw new Error(`Supabase ${response.status}`)

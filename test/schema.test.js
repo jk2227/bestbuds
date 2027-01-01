@@ -224,7 +224,7 @@ test('comments are deleted by their writer or the post author; likes only by the
 test('the newest migrations match schema.sql', async () => {
   const schema = await read('../supabase/schema.sql')
   // Paragraph by paragraph, since a later migration may replace a function in place.
-  for (const name of ['social-features', 'friend-lists', 'birthdays-polls-edits']) {
+  for (const name of ['social-features', 'friend-lists', 'profile-posts']) {
     const migration = await read(`../supabase/2027-01-01-${name}.sql`)
     const body = migration.split('\nbegin;\n')[1].split('\ncommit;')[0]
     for (const part of body.trim().split('\n\n')) {
@@ -459,4 +459,38 @@ test('people hear about comments after theirs on posts by others', async () => {
   await comment(ANN, 'author')
   assert.deepEqual(await replies(BEN), ['Ann/null/author', 'Cat/Ann/after'])
   assert.deepEqual(await replies(ANN), [], 'the post author gets the usual comment notice instead')
+})
+
+test("posts on a profile are for its owner's friends, and either person can delete them", async () => {
+  const leave = async (who, wall, photos = []) =>
+    (await as(who, `insert into posts (author_id, wall_id, body, photos) values ($1, $2, 'hi', $3) returning id`, [who, wall, photos]))[0].id
+  const DEE = '00000000-0000-4000-8000-00000000000d'
+  await db.query(`insert into auth.users values ($1, 'dee@example.com', '{"full_name":"Dee"}')`, [DEE])
+  await as(DEE, 'select ensure_profile()')
+  await assert.rejects(leave(BEN, ANN), /row-level security/, 'friends only')
+  await befriend(ANN, BEN) // Cat is Ann's friend, Dee is only Ben's
+  await befriend(ANN, CAT)
+  await befriend(BEN, DEE)
+  await assert.rejects(leave(BEN, BEN), /row-level security/, 'your own profile takes ordinary posts')
+  const id = await leave(BEN, ANN)
+  for (const who of [ANN, BEN, CAT]) assert.deepEqual(await visible(who), [id])
+  assert.deepEqual(await visible(DEE), [], "not the writer's other friends")
+  await assert.rejects(as(BEN, 'insert into post_tags (post_id, user_id) values ($1, $2)', [id, DEE]), /row-level security/)
+  await assert.rejects(as(BEN, 'update posts set wall_id = null'), /permission denied/)
+  assert.equal((await as(ANN, `update posts set body = 'x' returning id`)).length, 0, 'the owner cannot rewrite it')
+
+  const comment = (who) => as(who, `insert into post_comments (post_id, author_id, body) values ($1, $2, 'yo')`, [id, who])
+  await comment(ANN)
+  await comment(CAT)
+  const kinds = async (who) =>
+    (await as(who, 'select kind, actor_name from list_notifications()')).map((n) => `${n.kind}:${n.actor_name}`).filter((k) => !k.startsWith('accepted')).sort()
+  assert.deepEqual(await kinds(ANN), ['wall:Ben', 'wall_comment:Cat'], 'told once about each')
+  assert.deepEqual(await kinds(BEN), ['comment:Ann', 'comment:Cat'])
+  assert.equal((await as(ANN, 'delete from post_comments where author_id = $1 returning id', [CAT])).length, 1)
+
+  await as(BEN, 'delete from friendships where $1 in (requester_id, addressee_id)', [ANN])
+  assert.deepEqual(await visible(BEN), [id], 'the writer keeps seeing their own')
+  assert.deepEqual(await visible(ANN), [id])
+  assert.equal((await as(CAT, 'delete from posts returning id')).length, 0)
+  assert.equal((await as(ANN, 'delete from posts returning id')).length, 1)
 })

@@ -59,6 +59,14 @@ export default function PostCard({ post, onDeleted, onChanged }) {
       <div className="post-main">
         <p className="byline">
           <PersonLink person={post.author} />
+          {post.wall && (
+            <>
+              <span role="img" aria-label=" posted on the profile of ">
+                {' → '}
+              </span>
+              <PersonLink person={post.wall} />
+            </>
+          )}
           {post.kind === 'status' && ' set a status'}
           {post.kind === 'poll' && ' asked'}
           {post.tags.length > 0 && ' is with '}
@@ -110,7 +118,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
               Edit
             </button>
           )}
-          {post.author.id === me.id && (
+          {[post.author.id, post.wall?.id].includes(me.id) && (
             <ConfirmButton
               label="Delete"
               question="Delete this post?"

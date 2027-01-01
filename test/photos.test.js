@@ -86,6 +86,19 @@ test('you can only delete your own photos', async () => {
   assert.equal(requests.filter((r) => r.method === 'DELETE').length, 2, 'both sizes')
 })
 
+test('deleting a post removes its photos only if the database let the caller delete it', async () => {
+  const deleted = () => requests.filter((r) => r.method === 'DELETE' && r.url.includes('r2.test')).length
+  assert.equal((await call({ action: 'deletePost', postId: THEM })).status, 404)
+  assert.equal(deleted(), 0)
+  posts = [{ photos: [photo(THEM), 'old/style.jpg'] }] // left on my profile by someone else
+  assert.equal((await call({ action: 'deletePost', postId: THEM })).status, 200)
+  assert.equal(deleted(), 2)
+  const sent = requests.findLast((r) => r.url.includes('/rest/v1/posts'))
+  assert.equal(sent.method, 'DELETE')
+  assert.equal(sent.headers.authorization, 'Bearer good')
+  assert.equal((await call({ action: 'deletePost', postId: 'x' })).status, 400)
+})
+
 test('unknown actions are refused and secrets never appear in replies', async () => {
   for (const action of ['nope', 'constructor', undefined]) assert.equal((await call({ action })).status, 400)
   posts = [{ photos: [photo(ME)] }]

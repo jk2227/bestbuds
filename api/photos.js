@@ -130,6 +130,21 @@ const actions = {
     return {}
   },
 
+  // { postId } -> {}. Deletes the post as the caller, then its photos. The owner of
+  // a profile can delete what others left there, so the photos may not be theirs:
+  // getting the deleted row back from the database is what proves it was allowed.
+  async deletePost({ postId }, authorization) {
+    if (!isUuid(postId)) throw new HttpError(400, 'Bad post')
+    const [post] = await supabase(`/rest/v1/posts?id=eq.${postId}&select=photos`, authorization, {
+      method: 'DELETE',
+      headers: { prefer: 'return=representation' },
+    })
+    if (!post) throw new HttpError(404, "This post is already gone, or isn't yours to delete")
+    const paths = post.photos.filter((path) => PHOTO.test(path))
+    await Promise.all(paths.flatMap((path) => [path, smallCopy(path)]).map(remove))
+    return {}
+  },
+
   // Deletes a batch of everything the caller has stored. Repeat until done.
   async deleteAll(_body, authorization) {
     const { objects, next } = await list(await getUserId(authorization), { limit: DELETE_BATCH })

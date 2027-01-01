@@ -6,7 +6,10 @@ import { useSession } from '../lib/session'
 const MAX_PHOTOS = 10
 const MAX_CHOICES = 6
 
-export default function Composer({ onPosted }) {
+const firstName = (person) => person.name.split(' ')[0]
+
+// wall: the friend whose profile this posts to, if it isn't an ordinary post.
+export default function Composer({ wall, onPosted }) {
   const { me, friends } = useSession()
   const [body, setBody] = useState('')
   const [photos, setPhotos] = useState([]) // [{ full, small, url }]
@@ -54,6 +57,12 @@ export default function Composer({ onPosted }) {
   const filled = choices?.map((c) => c.trim()).filter(Boolean)
   const ready = choices ? body.trim() && filled.length >= 2 : body.trim() || photos.length > 0
 
+  const placeholder = choices
+    ? 'Ask your friends something'
+    : wall
+      ? `Write something to ${firstName(wall)}`
+      : `What are you up to, ${firstName(me)}?`
+
   const submit = async (e) => {
     e.preventDefault()
     setBusy('posting')
@@ -61,7 +70,13 @@ export default function Composer({ onPosted }) {
     try {
       await (choices
         ? api.createPoll({ question: body, options: filled })
-        : api.createPost({ body, photos, tagIds: tagged.map((p) => p.id) }))
+        : api.createPost({
+            me: me.id,
+            body,
+            photos,
+            tagIds: tagged.map((p) => p.id),
+            wallId: wall?.id,
+          }))
       photos.forEach((p) => URL.revokeObjectURL(p.url))
       setBody('')
       setPhotos([])
@@ -78,14 +93,12 @@ export default function Composer({ onPosted }) {
 
   return (
     <form className="box composer" onSubmit={submit}>
-      <h1 className="box-title">New post</h1>
+      <h2 className="box-title">{wall ? `Post on ${wall.name}'s profile` : 'New post'}</h2>
       <div className="box-body">
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder={
-            choices ? 'Ask your friends something' : `What are you up to, ${me.name.split(' ')[0]}?`
-          }
+          placeholder={placeholder}
           aria-label="Post text"
           rows={3}
           maxLength={5000}
@@ -143,13 +156,15 @@ export default function Composer({ onPosted }) {
               >
                 {busy === 'photos' ? 'Adding…' : 'Add photos'}
               </button>
-              <button type="button" aria-expanded={tagging} onClick={() => setTagging(!tagging)}>
-                {tagging ? 'Done tagging' : 'Tag friends'}
-              </button>
+              {!wall && (
+                <button type="button" aria-expanded={tagging} onClick={() => setTagging(!tagging)}>
+                  {tagging ? 'Done tagging' : 'Tag friends'}
+                </button>
+              )}
             </>
           )}
           {/* A poll is a question and its choices, so it's offered until you add something else. */}
-          {photos.length === 0 && tagged.length === 0 && !tagging && (
+          {!wall && photos.length === 0 && tagged.length === 0 && !tagging && (
             <button
               type="button"
               disabled={busy !== null}
@@ -165,6 +180,7 @@ export default function Composer({ onPosted }) {
             {busy === 'posting' ? 'Posting…' : 'Post'}
           </button>
         </div>
+        {wall && <p className="likes">{firstName(wall)}'s friends will see this.</p>}
         {error && <p className="error">{error}</p>}
       </div>
     </form>

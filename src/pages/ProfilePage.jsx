@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import Avatar from '../components/Avatar'
+import Composer from '../components/Composer'
 import ConfirmButton from '../components/ConfirmButton'
 import EditProfile from '../components/EditProfile'
 import FriendButton from '../components/FriendButton'
@@ -78,14 +79,17 @@ function Profile({ id }) {
         )}
       </section>
       {(isMe || isFriend) && <FriendList person={person} />}
+      {(isMe || isFriend) && (
+        <Composer wall={isMe ? undefined : person} onPosted={() => setVersion((v) => v + 1)} />
+      )}
       <PostList
         key={`${isFriend}-${version}`}
-        authorId={id}
+        profileId={id}
         empty={
           isMe
             ? "You haven't posted anything yet."
             : isFriend
-              ? `${person.name} hasn't posted anything yet.`
+              ? `Nothing here yet. Leave ${person.name} the first post.`
               : `You'll see ${person.name}'s posts here once you're friends.`
         }
       />

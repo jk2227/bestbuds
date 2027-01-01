@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import * as api from '../lib/api'
 import PostCard from './PostCard'
 
-export default function PostList({ authorId, empty }) {
+export default function PostList({ profileId, empty }) {
   const [posts, setPosts] = useState(null)
   const [hasMore, setHasMore] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -13,7 +13,7 @@ export default function PostList({ authorId, empty }) {
       setBusy(true)
       setError(null)
       try {
-        const page = await api.listPosts({ authorId, before })
+        const page = await api.listPosts({ profileId, before })
         if (!isCurrent()) return
         setPosts((old) => (before ? [...old, ...page] : page))
         setHasMore(page.length === api.PAGE_SIZE)
@@ -23,7 +23,7 @@ export default function PostList({ authorId, empty }) {
       }
       if (isCurrent()) setBusy(false)
     },
-    [authorId],
+    [profileId],
   )
 
   useEffect(() => {

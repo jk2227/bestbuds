@@ -32,8 +32,10 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 
 - Names and avatars: anyone signed in. Uploaded avatars sit behind unguessable links (`api/avatar.js`)
 - Posts and their photos: the author, the author's friends, and anyone tagged
+- Posts on someone's profile: the writer, that person and that person's friends. Either of the two can
+  delete it
 - Likes and comments: whoever can see the post, who can also add their own and like comments
-- Comments can be deleted by their writer or the post's author
+- Comments can be deleted by their writer, the post's author, or the owner of the profile it's on
 - Notifications are worked out from the same data and shown only to the person they're for
 - Shared links only open for people who could already see the post
 - Friend lists and birthdays: the person and their friends

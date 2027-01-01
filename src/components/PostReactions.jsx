@@ -116,7 +116,7 @@ export function Comments({ post, writing, onChanged }) {
                 >
                   {liked ? 'Unlike' : 'Like'}
                 </button>
-                {(comment.author.id === me.id || post.author.id === me.id) && (
+                {[comment.author.id, post.author.id, post.wall?.id].includes(me.id) && (
                   <ConfirmButton
                     label="Delete"
                     question="Delete this comment?"
