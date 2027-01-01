@@ -2,7 +2,7 @@ import { useState } from 'react'
 import Brand from '../components/Brand'
 import { supabase } from '../lib/supabase'
 
-const RETURN_KEY = 'pals_return_path'
+const RETURN_KEY = 'bestbuds_return_path'
 
 export function takeReturnPath() {
   const path = sessionStorage.getItem(RETURN_KEY)
@@ -39,7 +39,7 @@ export default function LoginPage() {
         </div>
       </header>
       <main className="login box">
-        <h1 className="box-title">Welcome to pals</h1>
+        <h1 className="box-title">Welcome to bestbuds</h1>
         <div className="box-body">
           {shared && <p>Sign in to open the link you were sent.</p>}
           <p>Your friends, their posts, newest first. That's the whole thing.</p>

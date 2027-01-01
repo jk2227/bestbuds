@@ -3,7 +3,7 @@ export default function Brand() {
   return (
     <>
       <img src="/favicon.svg" alt="" width="26" height="26" />
-      pals
+      bestbuds
     </>
   )
 }

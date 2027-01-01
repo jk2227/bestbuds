@@ -1,9 +1,9 @@
-# pals
+# bestbuds
 
 A small social network: Google sign-in, friends, posts with text and photos, tagging, likes, comments, statuses, pokes, and a feed.
 Vite + React, Supabase (auth, Postgres, storage), hosted on Vercel.
 
-Live at https://ogfb.vercel.app. Formerly called ogfb; the GitHub repo, Vercel project and a few
+Live at https://bestbuds-app.vercel.app. Formerly called ogfb; the GitHub repo, Vercel project and a few
 database policy names still use that. It shares a Supabase project with `people-memory` and
 `ticket-to-ride`. Deploy with `vercel deploy --prod`.
 
@@ -34,7 +34,7 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Comments can be deleted by their writer or the post's author
 - Shared links only open for people who could already see the post
 - Friend requests, friendships and pokes: the two people involved
-- Deleting an account removes everything in pals but not the login, which other apps share
+- Deleting an account removes everything in bestbuds but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 
 Photos are shrunk to 1600px JPEGs in the browser, which also strips location data.

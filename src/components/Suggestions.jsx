@@ -5,7 +5,7 @@ import { useSession } from '../lib/session'
 import FriendButton from './FriendButton'
 import PersonRow from './PersonRow'
 
-// For now this is simply everyone on pals you have no connection to yet, newest
+// For now this is simply everyone on bestbuds you have no connection to yet, newest
 // first. With a limit it shows a few and links to the rest.
 export default function Suggestions({ limit }) {
   const { me, linkTo } = useSession()
@@ -29,7 +29,7 @@ export default function Suggestions({ limit }) {
   const shown = limit ? people.slice(0, limit) : people
   return (
     <section className="box">
-      <h2 className="box-title">People on pals</h2>
+      <h2 className="box-title">People on bestbuds</h2>
       <div className="box-body">
         {shown.map((person) => (
           <PersonRow key={person.id} person={person}>
