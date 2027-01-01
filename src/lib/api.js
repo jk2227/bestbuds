@@ -26,6 +26,20 @@ export function searchPeople(text) {
   )
 }
 
+// Deletes everything the person has in ogfb. Their login is left alone because it
+// is shared with other apps in the same Supabase project.
+export async function deleteAccount(me) {
+  const bucket = supabase.storage.from(BUCKET)
+  // Photos first: if this fails the account is still there to try again from.
+  for (;;) {
+    const files = await run(bucket.list(me, { limit: 100 }))
+    if (files.length === 0) break
+    const removed = await run(bucket.remove(files.map((f) => `${me}/${f.name}`)))
+    if (removed.length === 0) throw new Error("Your photos couldn't be removed.")
+  }
+  await run(supabase.from('profiles').delete().eq('id', me))
+}
+
 // Friendships ------------------------------------------------------------------
 
 export const listFriendships = () =>

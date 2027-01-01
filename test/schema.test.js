@@ -153,3 +153,25 @@ test('photos follow the visibility of their post', async () => {
   await assert.rejects(post(CAT, 'mine now', [path]), /row-level security/)
   assert.equal((await as(BEN, 'delete from storage.objects returning id')).length, 0)
 })
+
+test('deleting a profile removes that person from ogfb but keeps their login', async () => {
+  await befriend(ANN, BEN)
+  await post(ANN, 'mine', [], [BEN])
+  const bens = await post(BEN, 'with ann', [], [ANN])
+  assert.equal((await as(BEN, 'delete from profiles where id = $1 returning id', [ANN])).length, 0)
+  assert.equal((await as(ANN, 'delete from profiles returning id')).length, 1)
+  assert.deepEqual(await visible(BEN), [bens])
+  assert.deepEqual(await as(BEN, 'select * from post_tags'), [])
+  assert.deepEqual(await as(BEN, 'select * from friendships'), [])
+  assert.equal((await db.query('select 1 from auth.users where id = $1', [ANN])).rows.length, 1)
+})
+
+test('the delete-account migration matches schema.sql', async () => {
+  const policy = async () =>
+    (await db.query(`select cmd, roles, qual from pg_policies where policyname = 'delete own profile'`)).rows
+  const original = await policy()
+  await db.exec('drop policy "delete own profile" on profiles; revoke delete on profiles from authenticated')
+  await db.exec(await read('../supabase/2027-01-01-delete-account.sql'))
+  assert.deepEqual(await policy(), original)
+  assert.equal((await as(CAT, 'delete from profiles returning id')).length, 1)
+})

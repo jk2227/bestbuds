@@ -8,7 +8,9 @@ import FeedPage from './pages/FeedPage'
 import FriendsPage from './pages/FriendsPage'
 import ProfilePage from './pages/ProfilePage'
 
-const signOut = () => supabase.auth.signOut()
+// "local" ends this browser's ogfb session only. The default would also sign the
+// person out of the other apps that share this Supabase project.
+const signOut = () => supabase.auth.signOut({ scope: 'local' })
 
 export default function App() {
   // undefined while the saved session is being read, null when signed out

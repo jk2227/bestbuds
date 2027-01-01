@@ -34,6 +34,7 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Names and avatars: anyone signed in
 - Posts and their photos: the author, the author's friends, and anyone tagged
 - Friend requests and friendships: the two people involved
+- Deleting an account removes everything in ogfb but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 
 Photos are shrunk to 1600px JPEGs in the browser, which also strips location data.

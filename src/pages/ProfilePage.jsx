@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import Avatar from '../components/Avatar'
+import ConfirmButton from '../components/ConfirmButton'
 import FriendButton from '../components/FriendButton'
 import PostList from '../components/PostList'
 import * as api from '../lib/api'
@@ -57,6 +58,47 @@ function Profile({ id }) {
               : `You'll see ${person.name}'s posts here once you're friends.`
         }
       />
+      {isMe && <DeleteAccount />}
     </>
+  )
+}
+
+function DeleteAccount() {
+  const { me, signOut } = useSession()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  const remove = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.deleteAccount(me.id)
+      await signOut()
+    } catch (e) {
+      console.error(e)
+      setError(`Your account wasn't fully deleted: ${e.message} Please try again.`)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="box">
+      <h2 className="box-title">Delete account</h2>
+      <div className="box-body">
+        <p>
+          This permanently deletes your ogfb profile, posts, photos, tags and friendships. It can't
+          be undone.
+        </p>
+        <p>
+          <ConfirmButton
+            label={busy ? 'Deleting…' : 'Delete my account'}
+            question="Delete everything for good?"
+            disabled={busy}
+            onConfirm={remove}
+          />
+        </p>
+        {error && <p className="error">{error}</p>}
+      </div>
+    </section>
   )
 }

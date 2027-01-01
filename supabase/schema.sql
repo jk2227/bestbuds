@@ -137,6 +137,12 @@ alter table public.post_tags enable row level security;
 create policy "signed-in users see profiles" on public.profiles
   for select to authenticated using (true);
 
+-- Deletes the ogfb account only. The auth.users login stays, because other apps
+-- in the project may use it and deleting it would cascade into their data.
+create policy "delete own profile" on public.profiles
+  for delete to authenticated
+  using (id = (select auth.uid()));
+
 create policy "see own friendships" on public.friendships
   for select to authenticated
   using ((select auth.uid()) in (requester_id, addressee_id));
@@ -208,7 +214,7 @@ create policy "author or tagged person removes a tag" on public.post_tags
 revoke all on public.profiles, public.friendships, public.posts, public.post_tags
   from public, anon, authenticated;
 
-grant select on public.profiles to authenticated;
+grant select, delete on public.profiles to authenticated;
 grant select, delete on public.friendships to authenticated;
 grant insert (requester_id, addressee_id) on public.friendships to authenticated;
 grant update (status) on public.friendships to authenticated;

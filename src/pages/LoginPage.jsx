@@ -37,6 +37,7 @@ export default function LoginPage() {
             Sign in with Google
           </button>
           {error && <p className="error">{error}</p>}
+          <a href="/privacy.html">Privacy</a>
         </div>
       </main>
     </>
