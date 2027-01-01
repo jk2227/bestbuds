@@ -4,6 +4,8 @@ import Avatar from '../components/Avatar'
 import ConfirmButton from '../components/ConfirmButton'
 import FriendButton from '../components/FriendButton'
 import PostList from '../components/PostList'
+import ShareButton from '../components/ShareButton'
+import StatusBubble from '../components/StatusBubble'
 import * as api from '../lib/api'
 import { useSession } from '../lib/session'
 
@@ -15,6 +17,7 @@ export default function ProfilePage() {
 function Profile({ id }) {
   const { me, linkTo } = useSession()
   const [person, setPerson] = useState(undefined)
+  const [version, setVersion] = useState(0)
   const isMe = id === me.id
   const isFriend = linkTo(id)?.state === 'friends'
 
@@ -30,7 +33,7 @@ function Profile({ id }) {
     return () => {
       current = false
     }
-  }, [id])
+  }, [id, version, isFriend])
 
   if (person === undefined) return <p className="muted">Loading…</p>
   if (person === null) return <p>This person couldn't be found.</p>
@@ -43,12 +46,20 @@ function Profile({ id }) {
           <Avatar person={person} size={72} />
           <div>
             <h2>{person.name}</h2>
-            {!isMe && <FriendButton person={person} />}
+            <StatusBubble
+              status={person.status}
+              editable={isMe}
+              onChanged={() => setVersion((v) => v + 1)}
+            />
+            <div className="actions">
+              {!isMe && <FriendButton person={person} />}
+              <ShareButton path={`/people/${id}`} title={`${person.name} on ogfb`} />
+            </div>
           </div>
         </div>
       </section>
       <PostList
-        key={String(isFriend)}
+        key={`${isFriend}-${version}`}
         authorId={id}
         empty={
           isMe
@@ -86,8 +97,8 @@ function DeleteAccount() {
       <h2 className="box-title">Delete account</h2>
       <div className="box-body">
         <p>
-          This permanently deletes your ogfb profile, posts, photos, tags and friendships. It can't
-          be undone.
+          This permanently deletes your ogfb profile and everything you've added: posts, photos,
+          statuses, tags, likes, comments, pokes and friendships. It can't be undone.
         </p>
         <p>
           <ConfirmButton

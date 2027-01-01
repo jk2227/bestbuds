@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { supabase } from './lib/supabase'
 import { SessionProvider } from './lib/session'
 import Layout from './components/Layout'
-import LoginPage from './pages/LoginPage'
+import LoginPage, { takeReturnPath } from './pages/LoginPage'
 import FeedPage from './pages/FeedPage'
 import FriendsPage from './pages/FriendsPage'
+import PostPage from './pages/PostPage'
 import ProfilePage from './pages/ProfilePage'
 
 // "local" ends this browser's ogfb session only. The default would also sign the
@@ -15,6 +16,14 @@ const signOut = () => supabase.auth.signOut({ scope: 'local' })
 export default function App() {
   // undefined while the saved session is being read, null when signed out
   const [userId, setUserId] = useState(undefined)
+  const navigate = useNavigate()
+
+  // Google sends people back to the home page; take them on to the link they opened.
+  useEffect(() => {
+    if (!userId) return
+    const path = takeReturnPath()
+    if (path) navigate(path, { replace: true })
+  }, [userId, navigate])
 
   useEffect(() => {
     if (!supabase) return
@@ -41,6 +50,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<FeedPage />} />
           <Route path="friends" element={<FriendsPage />} />
+          <Route path="posts/:id" element={<PostPage />} />
           <Route path="people/:id" element={<ProfilePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

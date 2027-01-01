@@ -8,9 +8,15 @@ export const useSession = () => useContext(SessionContext)
 export function SessionProvider({ signOut, children }) {
   const [me, setMe] = useState(null)
   const [friendships, setFriendships] = useState([])
+  const [pokeRows, setPokeRows] = useState([])
   const [error, setError] = useState(null)
 
-  const reloadFriends = useCallback(async () => setFriendships(await api.listFriendships()), [])
+  // Friendships and pokes together: both change who can do what to whom.
+  const reloadFriends = useCallback(async () => {
+    const [friendships, pokes] = await Promise.all([api.listFriendships(), api.listPokes()])
+    setFriendships(friendships)
+    setPokeRows(pokes)
+  }, [])
 
   const load = useCallback(async () => {
     setError(null)
@@ -54,9 +60,13 @@ export function SessionProvider({ signOut, children }) {
       friends: inState('friends'),
       received: inState('received'),
       sent: inState('sent'),
+      pokes: {
+        received: pokeRows.filter((p) => p.to_id === me.id).map((p) => p.sender),
+        sentTo: new Set(pokeRows.filter((p) => p.from_id === me.id).map((p) => p.to_id)),
+      },
       linkTo: (personId) => links.find((l) => l.person.id === personId),
     }
-  }, [me, friendships, reloadFriends, signOut])
+  }, [me, friendships, pokeRows, reloadFriends, signOut])
 
   if (error) {
     return (

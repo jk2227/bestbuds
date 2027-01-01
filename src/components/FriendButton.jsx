@@ -2,6 +2,7 @@ import { useState } from 'react'
 import * as api from '../lib/api'
 import { useSession } from '../lib/session'
 import ConfirmButton from './ConfirmButton'
+import PokeButton from './PokeButton'
 
 export default function FriendButton({ person }) {
   const { me, linkTo, reloadFriends } = useSession()
@@ -47,7 +48,10 @@ export default function FriendButton({ person }) {
         </>
       )}
       {link?.state === 'friends' && (
-        <ConfirmButton label="Unfriend" question="Unfriend?" disabled={busy} onConfirm={remove} />
+        <>
+          <PokeButton person={person} />
+          <ConfirmButton label="Unfriend" question="Unfriend?" disabled={busy} onConfirm={remove} />
+        </>
       )}
       {error && <span className="error">{error}</span>}
     </span>

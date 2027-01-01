@@ -2,9 +2,12 @@ import { supabase } from './supabase'
 
 const BUCKET = 'post-photos'
 const PERSON = 'id, name, avatar_url'
-const POST = `id, body, photos, created_at,
+const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON})`
+const POST = `id, kind, body, photos, created_at,
   author:profiles!posts_author_id_fkey(${PERSON}),
-  tags:post_tags(person:profiles!post_tags_user_id_fkey(${PERSON}))`
+  tags:post_tags(person:profiles!post_tags_user_id_fkey(${PERSON})),
+  likes:post_likes(person:profiles!post_likes_user_id_fkey(${PERSON})),
+  comments:post_comments(${COMMENT})`
 
 export const PAGE_SIZE = 20
 
@@ -17,7 +20,16 @@ async function run(query) {
 export const ensureProfile = () => run(supabase.rpc('ensure_profile'))
 
 export const getProfile = (id) =>
-  run(supabase.from('profiles').select(PERSON).eq('id', id).maybeSingle())
+  run(
+    supabase
+      .from('profiles')
+      .select(`${PERSON}, status:posts!profiles_status_post_id_fkey(id, body, created_at)`)
+      .eq('id', id)
+      .maybeSingle(),
+  )
+
+// An empty status clears the current one.
+export const setStatus = (body) => run(supabase.rpc('set_status', { p_body: body }))
 
 export function searchPeople(text) {
   const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`
@@ -40,6 +52,15 @@ export async function deleteAccount(me) {
   await run(supabase.from('profiles').delete().eq('id', me))
 }
 
+export const listPeople = () =>
+  run(
+    supabase
+      .from('profiles')
+      .select(PERSON)
+      .order('created_at', { ascending: false })
+      .limit(200),
+  )
+
 // Friendships ------------------------------------------------------------------
 
 export const listFriendships = () =>
@@ -57,16 +78,40 @@ export const acceptFriend = (id) =>
 
 export const removeFriendship = (id) => run(supabase.from('friendships').delete().eq('id', id))
 
+// Pokes ------------------------------------------------------------------------
+
+export const listPokes = () =>
+  run(
+    supabase
+      .from('pokes')
+      .select(`from_id, to_id, sender:profiles!pokes_from_id_fkey(${PERSON})`)
+      .order('created_at', { ascending: false }),
+  )
+
+// Also answers their poke, if there is one.
+export const poke = (personId) => run(supabase.rpc('poke', { p_to: personId }))
+
+export const dismissPoke = (from, me) =>
+  run(supabase.from('pokes').delete().eq('from_id', from).eq('to_id', me))
+
 // Posts ------------------------------------------------------------------------
+
+const selectPosts = () =>
+  supabase
+    .from('posts')
+    .select(POST)
+    .order('created_at', { referencedTable: 'likes' })
+    .order('created_at', { referencedTable: 'comments' })
+
+// Null when it doesn't exist or the caller may not see it.
+export async function getPost(id) {
+  return (await withPhotoUrls(await run(selectPosts().eq('id', id))))[0] ?? null
+}
 
 // Row level security limits this to posts the caller may see, so the feed is
 // simply "the newest posts". Pass authorId for one person's posts.
 export async function listPosts({ authorId, before } = {}) {
-  let query = supabase
-    .from('posts')
-    .select(POST)
-    .order('created_at', { ascending: false })
-    .limit(PAGE_SIZE)
+  let query = selectPosts().order('created_at', { ascending: false }).limit(PAGE_SIZE)
   if (authorId) query = query.eq('author_id', authorId)
   if (before) query = query.lt('created_at', before)
   return withPhotoUrls(await run(query))
@@ -82,6 +127,7 @@ async function withPhotoUrls(posts) {
   return posts.map((p) => ({
     ...p,
     tags: p.tags.map((t) => t.person),
+    likes: p.likes.map((l) => l.person),
     photoUrls: p.photos.map((path) => urls.get(path)).filter(Boolean),
   }))
 }
@@ -110,6 +156,28 @@ export async function deletePost(post) {
 
 export const removeTag = (postId, userId) =>
   run(supabase.from('post_tags').delete().eq('post_id', postId).eq('user_id', userId))
+
+// Likes and comments -----------------------------------------------------------
+
+export async function likePost(postId, me) {
+  const { error } = await supabase.from('post_likes').insert({ post_id: postId, user_id: me })
+  // 23505: already liked, for example from another tab.
+  if (error && error.code !== '23505') throw error
+}
+
+export const unlikePost = (postId, me) =>
+  run(supabase.from('post_likes').delete().eq('post_id', postId).eq('user_id', me))
+
+export const addComment = (postId, me, body) =>
+  run(
+    supabase
+      .from('post_comments')
+      .insert({ post_id: postId, author_id: me, body })
+      .select(COMMENT)
+      .single(),
+  )
+
+export const deleteComment = (id) => run(supabase.from('post_comments').delete().eq('id', id))
 
 // Best effort: a leftover file is only readable by its owner.
 async function removePhotos(paths) {

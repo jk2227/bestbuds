@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import FriendButton from '../components/FriendButton'
 import PersonRow from '../components/PersonRow'
+import Suggestions from '../components/Suggestions'
 import * as api from '../lib/api'
 import { useSession } from '../lib/session'
 
 export default function FriendsPage() {
   const { friends, received, sent } = useSession()
+  const searching = useSearchParams()[0].has('q')
   return (
     <>
       <PeopleSearch />
@@ -16,9 +18,10 @@ export default function FriendsPage() {
       <LinkBox
         title={`Your friends (${friends.length})`}
         links={friends}
-        empty="No friends yet. Search for someone by name above."
+        empty="No friends yet. Search by name above, or add someone below."
       />
       {sent.length > 0 && <LinkBox title={`Requests sent (${sent.length})`} links={sent} />}
+      {!searching && <Suggestions />}
     </>
   )
 }

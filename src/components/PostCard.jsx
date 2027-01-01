@@ -1,18 +1,12 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
 import * as api from '../lib/api'
+import { formatTime } from '../lib/format'
 import { useSession } from '../lib/session'
 import Avatar from './Avatar'
 import ConfirmButton from './ConfirmButton'
-
-const formatTime = (iso) =>
-  new Date(iso).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+import { Comments, LikeSummary } from './PostReactions'
+import ShareButton from './ShareButton'
 
 const PersonLink = ({ person }) => <Link to={`/people/${person.id}`}>{person.name}</Link>
 
@@ -20,6 +14,8 @@ export default function PostCard({ post, onDeleted, onChanged }) {
   const { me } = useSession()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [writing, setWriting] = useState(false)
+  const liked = post.likes.some((p) => p.id === me.id)
 
   const act = async (action, done) => {
     setBusy(true)
@@ -38,7 +34,19 @@ export default function PostCard({ post, onDeleted, onChanged }) {
       () => api.removeTag(post.id, me.id),
       () => {
         setBusy(false)
-        onChanged({ ...post, tags: post.tags.filter((t) => t.id !== me.id) })
+        onChanged((p) => ({ ...p, tags: p.tags.filter((t) => t.id !== me.id) }))
+      },
+    )
+
+  const toggleLike = () =>
+    act(
+      () => (liked ? api.unlikePost(post.id, me.id) : api.likePost(post.id, me.id)),
+      () => {
+        setBusy(false)
+        onChanged((p) => {
+          const others = p.likes.filter((l) => l.id !== me.id)
+          return { ...p, likes: liked ? others : [...others, me] }
+        })
       },
     )
 
@@ -48,6 +56,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
       <div className="post-main">
         <p className="byline">
           <PersonLink person={post.author} />
+          {post.kind === 'status' && ' set a status'}
           {post.tags.length > 0 && ' is with '}
           {post.tags.map((person, i) => (
             <Fragment key={person.id}>
@@ -56,7 +65,9 @@ export default function PostCard({ post, onDeleted, onChanged }) {
             </Fragment>
           ))}
         </p>
-        {post.body && <p className="post-body">{post.body}</p>}
+        {post.body && (
+          <p className={post.kind === 'status' ? 'bubble' : 'post-body'}>{post.body}</p>
+        )}
         {post.photoUrls.length > 0 && (
           <div className={`photos ${post.photoUrls.length === 1 ? 'single' : ''}`}>
             {post.photoUrls.map((url, i) => (
@@ -68,6 +79,13 @@ export default function PostCard({ post, onDeleted, onChanged }) {
         )}
         <p className="post-meta">
           <time dateTime={post.created_at}>{formatTime(post.created_at)}</time>
+          <button className="link" disabled={busy} onClick={toggleLike}>
+            {liked ? 'Unlike' : 'Like'}
+          </button>
+          <button className="link" onClick={() => setWriting(true)}>
+            Comment
+          </button>
+          <ShareButton className="link" path={`/posts/${post.id}`} title="A post on ogfb" />
           {post.author.id === me.id && (
             <ConfirmButton
               label="Delete"
@@ -83,6 +101,8 @@ export default function PostCard({ post, onDeleted, onChanged }) {
           )}
         </p>
         {error && <p className="error">{error}</p>}
+        <LikeSummary likes={post.likes} />
+        <Comments key={String(writing)} post={post} writing={writing} onChanged={onChanged} />
       </div>
     </article>
   )

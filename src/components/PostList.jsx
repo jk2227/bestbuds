@@ -42,7 +42,9 @@ export default function PostList({ authorId, empty }) {
           key={post.id}
           post={post}
           onDeleted={() => setPosts((list) => list.filter((p) => p.id !== post.id))}
-          onChanged={(next) => setPosts((list) => list.map((p) => (p.id === next.id ? next : p)))}
+          onChanged={(update) =>
+            setPosts((list) => list.map((p) => (p.id === post.id ? update(p) : p)))
+          }
         />
       ))}
       {posts?.length === 0 && !error && <p className="empty muted">{empty}</p>}

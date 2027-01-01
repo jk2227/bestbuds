@@ -175,3 +175,96 @@ test('the delete-account migration matches schema.sql', async () => {
   assert.deepEqual(await policy(), original)
   assert.equal((await as(CAT, 'delete from profiles returning id')).length, 1)
 })
+
+test('likes and comments follow the visibility of the post', async () => {
+  const id = await post(ANN)
+  const like = (who, as_ = who) => as(who, 'insert into post_likes (post_id, user_id) values ($1, $2)', [id, as_])
+  const comment = (who, body = 'nice', as_ = who) =>
+    as(who, 'insert into post_comments (post_id, author_id, body) values ($1, $2, $3) returning id', [id, as_, body])
+
+  await assert.rejects(like(BEN), /row-level security/, 'not friends yet')
+  await assert.rejects(comment(BEN), /row-level security/)
+  await befriend(ANN, BEN)
+  await like(BEN)
+  await comment(BEN)
+  await like(ANN)
+  await assert.rejects(like(BEN), /duplicate key/)
+  await assert.rejects(like(BEN, CAT), /row-level security/)
+  await assert.rejects(comment(BEN, 'x', ANN), /row-level security/)
+  await assert.rejects(comment(BEN, '  '), /check constraint/)
+  await assert.rejects(as(BEN, `update post_comments set body = 'x'`), /permission denied/)
+  for (const t of ['post_likes', 'post_comments']) {
+    assert.ok((await as(ANN, `select * from ${t}`)).length > 0)
+    assert.deepEqual(await as(CAT, `select * from ${t}`), [])
+    await assert.rejects(as(null, `select * from ${t}`), /permission denied/)
+  }
+})
+
+test('comments are deleted by their writer or the post author; likes only by the liker', async () => {
+  await befriend(ANN, BEN)
+  await befriend(ANN, CAT)
+  const id = await post(ANN)
+  const comment = () =>
+    as(BEN, `insert into post_comments (post_id, author_id, body) values ($1, $2, 'hi')`, [id, BEN])
+  const remove = async (who, t) => (await as(who, `delete from ${t} returning post_id`)).length
+  await comment()
+  await as(BEN, 'insert into post_likes (post_id, user_id) values ($1, $2)', [id, BEN])
+  assert.equal(await remove(CAT, 'post_comments'), 0)
+  assert.equal(await remove(BEN, 'post_comments'), 1)
+  await comment()
+  assert.equal(await remove(ANN, 'post_comments'), 1)
+  assert.equal(await remove(ANN, 'post_likes'), 0)
+  await comment()
+  await as(BEN, 'delete from profiles')
+  assert.deepEqual(await as(ANN, 'select * from post_comments'), [])
+  assert.deepEqual(await as(ANN, 'select * from post_likes'), [])
+})
+
+test('the social-features migration is the same SQL as schema.sql', async () => {
+  const migration = await read('../supabase/2027-01-01-social-features.sql')
+  const body = migration.split('begin;')[1].split('commit;')[0].trim()
+  assert.ok((await read('../supabase/schema.sql')).includes(body))
+})
+
+test('a status is a friends-only post that the profile points to', async () => {
+  const set = (who, body) => as(who, 'select set_status($1)', [body])
+  const current = async (viewer, who) =>
+    (await as(viewer, `select p.body from profiles f join posts p on p.id = f.status_post_id where f.id = $1`, [who]))[0]?.body
+  await befriend(ANN, BEN)
+  await set(ANN, ' sleepy ')
+  await set(ANN, 'awake')
+  assert.equal(await current(BEN, ANN), 'awake')
+  assert.equal(await current(CAT, ANN), undefined, 'not for strangers')
+  assert.equal((await visible(BEN)).length, 2, 'both show in the feed')
+  await set(ANN, '')
+  assert.equal(await current(BEN, ANN), undefined)
+  assert.equal((await visible(BEN)).length, 2, 'clearing keeps the posts')
+  await set(ANN, 'again')
+  await as(ANN, `delete from posts where body = 'again'`)
+  assert.equal(await current(ANN, ANN), undefined, 'deleting the post clears it')
+  await assert.rejects(set(ANN, 'x'.repeat(201)), /200 characters/)
+  await assert.rejects(set(null, 'x'), /permission denied/)
+  await assert.rejects(as(ANN, 'update profiles set status_post_id = null'), /permission denied/)
+  await assert.rejects(as(ANN, `insert into posts (author_id, body, kind) values ($1, 'x', 'status')`, [ANN]), /permission denied/)
+  await set(ANN, 'bye')
+  assert.equal((await as(ANN, 'delete from profiles returning id')).length, 1)
+})
+
+test('pokes: friends only, one at a time, answered by poking back', async () => {
+  const poke = (from, to) => as(from, 'select poke($1)', [to])
+  const seen = async (who) => (await as(who, 'select from_id, to_id from pokes')).map((p) => `${p.from_id.at(-1)}>${p.to_id.at(-1)}`)
+  await assert.rejects(poke(ANN, BEN), /row-level security/)
+  await befriend(ANN, BEN)
+  await poke(ANN, BEN)
+  await poke(ANN, BEN)
+  assert.deepEqual(await seen(BEN), ['a>b'])
+  assert.deepEqual(await seen(CAT), [])
+  assert.equal((await as(ANN, 'delete from pokes returning to_id')).length, 0, 'sender cannot reset it')
+  await poke(BEN, ANN)
+  assert.deepEqual(await seen(ANN), ['b>a'])
+  assert.equal((await as(ANN, 'delete from pokes returning to_id')).length, 1)
+  await assert.rejects(as(ANN, 'insert into pokes (from_id, to_id) values ($1, $2)', [BEN, ANN]), /row-level security/)
+  await poke(BEN, ANN)
+  await as(ANN, 'delete from friendships')
+  assert.deepEqual(await seen(ANN), [], 'hidden after unfriending')
+})

@@ -36,7 +36,7 @@ button.primary { background: var(--blue); border-color: var(--blue); color: #fff
 button.primary:hover:not(:disabled) { background: #3d5c96; }
 button.link { padding: 0; border: 0; background: none; }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
-input[type='search'], textarea {
+input[type='search'], input[type='text'], textarea {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--line);
@@ -138,6 +138,36 @@ textarea { display: block; resize: vertical; }
 .photos.single a { display: inline-block; max-width: 100%; }
 .photos.single img { width: auto; max-width: 100%; max-height: 480px; aspect-ratio: auto; }
 .post-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; }
+
+.likes { color: var(--muted); font-size: 12px; }
+.comments { display: grid; gap: 8px; justify-items: start; padding: 8px; background: var(--page); }
+.comments form { width: 100%; }
+.comment { display: flex; gap: 8px; min-width: 0; }
+.comment > div { min-width: 0; }
+.comment-author { font-weight: bold; }
+
+.bubble {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+/* The two small circles that make it a thought bubble. */
+.bubble::before, .bubble::after {
+  content: '';
+  position: absolute;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+}
+.bubble::before { bottom: -7px; left: 16px; width: 9px; height: 9px; }
+.bubble::after { bottom: -13px; left: 9px; width: 5px; height: 5px; }
+.bubble-actions { padding-left: 30px; }
 
 /* Touch: bigger targets, and 16px inputs so iOS doesn't zoom in on focus. */
 @media (pointer: coarse) {

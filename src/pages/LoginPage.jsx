@@ -1,7 +1,17 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 
+const RETURN_KEY = 'ogfb_return_path'
+
+export function takeReturnPath() {
+  const path = sessionStorage.getItem(RETURN_KEY)
+  sessionStorage.removeItem(RETURN_KEY)
+  return path
+}
+
 export default function LoginPage() {
+  const { pathname } = window.location
+  const shared = /^\/(posts|people)\//.test(pathname)
   // Supabase reports a cancelled or failed Google sign-in in the URL.
   const [error, setError] = useState(() => {
     const params = new URLSearchParams(window.location.search || window.location.hash.slice(1))
@@ -10,6 +20,7 @@ export default function LoginPage() {
 
   const signIn = async () => {
     setError(null)
+    if (pathname !== '/') sessionStorage.setItem(RETURN_KEY, pathname)
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin },
@@ -27,6 +38,7 @@ export default function LoginPage() {
       <main className="login box">
         <h1 className="box-title">Welcome to ogfb</h1>
         <div className="box-body">
+          {shared && <p>Sign in to open the link you were sent.</p>}
           <p>Your friends, their posts, newest first. That's the whole thing.</p>
           <ul>
             <li>Add people you know as friends</li>

@@ -2,7 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useSession } from '../lib/session'
 
 export default function Layout() {
-  const { me, received, signOut } = useSession()
+  const { me, received, pokes, signOut } = useSession()
   return (
     <>
       <header className="topbar">
@@ -13,6 +13,11 @@ export default function Layout() {
           <nav>
             <NavLink to="/" end>
               Feed
+              {pokes.received.length > 0 && (
+                <span className="badge" aria-label={`${pokes.received.length} new pokes`}>
+                  {pokes.received.length}
+                </span>
+              )}
             </NavLink>
             <NavLink to="/friends">
               Friends
