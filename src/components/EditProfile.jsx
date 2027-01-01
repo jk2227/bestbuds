@@ -144,6 +144,10 @@ export default function EditProfile({ person, focusBirthday, onSaved, onCancel }
         />
         Email me what I missed, at most once a day
       </label>
+      <p className="muted">
+        Emails come from app.bestbuds@gmail.com. If one lands in spam, press Report not spam and add
+        the address to your contacts.
+      </p>
       <div className="actions">
         <button className="primary" disabled={busy || !name.trim() || (month > 0 && !day)}>
           {busy ? 'Saving…' : 'Save'}

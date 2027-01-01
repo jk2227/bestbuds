@@ -1,54 +1,54 @@
 // Writes the digest email. Says who did what, but never quotes posts or comments.
+// Kept as plain as a note from a person: styled emails full of links are more
+// likely to be taken for spam.
 import { WORDING } from '../src/lib/notifications.js'
 
 const SHOWN = 10
 
-const escapeHtml = (text) =>
-  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 export function writeDigest({ name, token, items }, site) {
   const known = items.filter((n) => Object.hasOwn(WORDING, n.kind))
   if (known.length === 0) return null
-  const lines = known.slice(0, SHOWN).map((n) => ({
-    text: `${n.actor_name} ${WORDING[n.kind](n)}`.replace(/\s+/g, ' '),
-    url: n.post_id ? `${site}/posts/${n.post_id}` : `${site}/notifications`,
-  }))
-  const more = known.length - lines.length
-  const moreLine = more > 0 ? `And ${more} more.` : ''
-  const first = name.trim().split(/\s+/)[0]
-  const unsubscribe = `${site}/api/unsubscribe?token=${token}`
+  const lines = known
+    .slice(0, SHOWN)
+    .map((n) => `${n.actor_name} ${WORDING[n.kind](n)}`.replace(/\s+/g, ' '))
+  if (known.length > SHOWN) lines.push(`and ${known.length - SHOWN} more`)
   const others = known.length - 1
 
+  const hello = `Hi ${name.trim().split(/\s+/)[0]},`
+  const intro = 'Here is what you missed on bestbuds:'
+  const why = 'You get this at most once a day, and only when you missed something.'
+  const see = `${site}/notifications`
+  const stop = `${site}/api/unsubscribe?token=${token}`
+
   const text = [
-    `Hi ${first}, here's what you missed on bestbuds:`,
+    hello,
     '',
-    ...lines.map((l) => `- ${l.text}\n  ${l.url}`),
-    moreLine,
+    intro,
     '',
-    `See everything: ${site}/notifications`,
+    ...lines.map((line) => `- ${line}`),
     '',
-    `You get this at most once a day, and only when you've missed something. Stop these emails: ${unsubscribe}`,
+    `See it all: ${see}`,
+    '',
+    why,
+    `Stop these emails: ${stop}`,
   ].join('\n')
 
-  const html = `<!doctype html>
-<html lang="en"><body style="margin:0;padding:24px 12px;background:#f3f7f4;color:#1e2b26;font:16px/1.5 'Avenir Next','Segoe UI',system-ui,sans-serif">
-<div style="max-width:520px;margin:0 auto;padding:20px 24px;border:1px solid #d2dfd7;border-radius:12px;background:#fff">
-<p style="margin:0 0 12px;color:#1f6f54;font-size:20px;font-weight:700">bestbuds</p>
-<p style="margin:0 0 8px">Hi ${escapeHtml(first)}, here's what you missed:</p>
-<ul style="margin:0 0 16px;padding-left:20px">
-${lines.map((l) => `<li style="margin:6px 0"><a href="${l.url}" style="color:#1b664d">${escapeHtml(l.text)}</a></li>`).join('\n')}
+  const html = `<p>${escapeHtml(hello)}</p>
+<p>${intro}</p>
+<ul>
+${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('\n')}
 </ul>
-${moreLine && `<p style="margin:0 0 16px">${moreLine}</p>`}
-<p style="margin:0 0 20px"><a href="${site}/notifications" style="display:inline-block;padding:9px 16px;border-radius:8px;background:#1f6f54;color:#fff;text-decoration:none">See everything</a></p>
-<p style="margin:0;color:#5b6b64;font-size:13px">You get this at most once a day, and only when you've missed something. <a href="${unsubscribe}" style="color:#5b6b64">Stop these emails</a></p>
-</div></body></html>`
+<p><a href="${see}">See it all on bestbuds</a></p>
+<p>${why} <a href="${stop}">Stop these emails</a></p>`
 
   return {
-    subject: lines[0].text + (others > 0 ? `, and ${others} more` : ''),
+    subject: lines[0] + (others > 0 ? `, and ${others} more` : ''),
     text,
     html,
     headers: {
-      'List-Unsubscribe': `<${unsubscribe}>`,
+      'List-Unsubscribe': `<${stop}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
   }
