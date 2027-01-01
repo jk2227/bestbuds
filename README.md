@@ -43,7 +43,7 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Poll votes: whoever can see the poll, with names
 - Friend requests and pokes: the two people involved
 - Deleting an account removes everything in bestbuds but not the login, which other apps share
-- Only friends can be tagged, and a tagged person can remove their own tag
+- People can tag themselves and friends in their own posts, and anyone tagged can remove their own tag
 
 ## Push notifications
 

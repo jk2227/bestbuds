@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
 import { preparePhoto } from '../lib/images'
 import { useSession } from '../lib/session'
+import TagPicker, { TaggedPeople } from './TagPicker'
 
 const MAX_PHOTOS = 10
 const MAX_CHOICES = 6
@@ -10,7 +11,7 @@ const firstName = (person) => person.name.split(' ')[0]
 
 // wall: the friend whose profile this posts to, if it isn't an ordinary post.
 export default function Composer({ wall, onPosted }) {
-  const { me, friends } = useSession()
+  const { me } = useSession()
   const [body, setBody] = useState('')
   const [photos, setPhotos] = useState([]) // [{ full, small, url }]
   const [tagged, setTagged] = useState([])
@@ -47,13 +48,6 @@ export default function Composer({ wall, onPosted }) {
     URL.revokeObjectURL(photo.url)
     setPhotos((list) => list.filter((p) => p !== photo))
   }
-
-  const toggleTag = (person) =>
-    setTagged((list) =>
-      list.some((p) => p.id === person.id)
-        ? list.filter((p) => p.id !== person.id)
-        : [...list, person],
-    )
 
   const filled = choices?.map((c) => c.trim()).filter(Boolean)
   const ready = choices ? body.trim() && filled.length >= 2 : body.trim() || photos.length > 0
@@ -129,23 +123,8 @@ export default function Composer({ wall, onPosted }) {
             ))}
           </ul>
         )}
-        {tagged.length > 0 && (
-          <p className="tagged">
-            With{' '}
-            {tagged.map((p) => (
-              <button
-                type="button"
-                className="chip"
-                key={p.id}
-                aria-label={`Remove tag: ${p.name}`}
-                onClick={() => toggleTag(p)}
-              >
-                {p.name} ×
-              </button>
-            ))}
-          </p>
-        )}
-        {tagging && <TagPicker friends={friends} tagged={tagged} onToggle={toggleTag} />}
+        <TaggedPeople tagged={tagged} onChange={setTagged} />
+        {tagging && <TagPicker tagged={tagged} onChange={setTagged} />}
         <div className="composer-actions">
           <input
             ref={fileInput}
@@ -232,41 +211,6 @@ function PollChoices({ choices, onChange, rules, onRulesChange }) {
         />
         Friends can add choices
       </label>
-    </div>
-  )
-}
-
-function TagPicker({ friends, tagged, onToggle }) {
-  const [filter, setFilter] = useState('')
-  if (friends.length === 0) return <p className="muted">You can tag people once you're friends.</p>
-
-  const matches = friends.filter(({ person }) =>
-    person.name.toLowerCase().includes(filter.trim().toLowerCase()),
-  )
-  return (
-    <div className="tag-picker">
-      <input
-        type="search"
-        autoFocus
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
-        placeholder="Filter friends"
-        aria-label="Filter friends"
-      />
-      <div className="tag-options">
-        {matches.map(({ person }) => (
-          <label key={person.id}>
-            <input
-              type="checkbox"
-              checked={tagged.some((p) => p.id === person.id)}
-              onChange={() => onToggle(person)}
-            />
-            {person.name}
-          </label>
-        ))}
-        {matches.length === 0 && <p className="muted">No friends match.</p>}
-      </div>
     </div>
   )
 }

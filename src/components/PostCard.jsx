@@ -19,6 +19,8 @@ export default function PostCard({ post, onDeleted, onChanged }) {
   const [error, setError] = useState(null)
   const [writing, setWriting] = useState(false)
   const [editing, setEditing] = useState(false)
+  const others = post.tags.filter((p) => p.id !== post.author.id)
+  const inIt = others.length < post.tags.length // the author tagged themselves
   const liked = post.likes.some((p) => p.id === me.id)
 
   const act = async (action, done) => {
@@ -71,10 +73,11 @@ export default function PostCard({ post, onDeleted, onChanged }) {
           {post.kind === 'status' && ' set a status'}
           {post.kind === 'poll' && ' asked'}
           {post.kind === 'birthday' && ' added their birthday'}
-          {post.tags.length > 0 && ' is with '}
-          {post.tags.map((person, i) => (
+          {inIt && ' is in this'}
+          {others.length > 0 && (inIt ? ' with ' : ' is with ')}
+          {others.map((person, i) => (
             <Fragment key={person.id}>
-              {i > 0 && (i === post.tags.length - 1 ? ' and ' : ', ')}
+              {i > 0 && (i === others.length - 1 ? ' and ' : ', ')}
               <PersonLink person={person} />
             </Fragment>
           ))}
@@ -133,7 +136,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
               onConfirm={() => act(() => api.deletePost(post), onDeleted)}
             />
           )}
-          {post.tags.some((t) => t.id === me.id) && (
+          {others.some((t) => t.id === me.id) && (
             <button className="link" disabled={busy} onClick={untagMe}>
               Remove my tag
             </button>

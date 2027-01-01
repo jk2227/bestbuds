@@ -106,7 +106,6 @@ test('only friends can be tagged, and a bad tag leaves no post', async () => {
   const id = await post(ANN, 'hi', [], [BEN, BEN])
   assert.equal((await as(BEN, 'select * from post_tags')).length, 1)
   await assert.rejects(post(ANN, 'hi', [], [CAT]), /row-level security/)
-  await assert.rejects(post(ANN, 'hi', [], [ANN]), /row-level security/)
   assert.deepEqual(await visible(ANN), [id])
   await assert.rejects(
     as(BEN, 'insert into post_tags values ($1, $2)', [id, ANN]), /row-level security/,
@@ -696,4 +695,34 @@ test('push hands each notification out once, to the right devices, and only with
   for (let i = 0; i < 12; i++) await save(CAT, `d${i}`)
   assert.equal((await as(CAT, 'select * from push_subscriptions')).length, 10)
   assert.equal((await as(CAT, 'delete from profiles returning id')).length, 1)
+})
+
+test('people can tag themselves and change tags later, and hear about tags when they happen', async () => {
+  const tagged = async (id) => (await db.query('select user_id from post_tags where post_id = $1 order by user_id', [id])).rows.map((r) => r.user_id)
+  const set = (who, id, tags) => as(who, 'select set_post_tags($1, $2)', [id, tags])
+  const tagNotes = async (who) => (await as(who, `select unread from list_notifications() where kind = 'tag'`)).map((n) => n.unread)
+  await befriend(ANN, BEN)
+  const id = await post(ANN, 'us', [], [ANN])
+  assert.deepEqual(await tagged(id), [ANN])
+  assert.deepEqual(await tagNotes(ANN), [], 'not told about tagging yourself')
+
+  await db.query(`update posts set created_at = now() - interval '5 days'`)
+  await as(BEN, `select mark_notifications_seen(now() - interval '1 second')`)
+  await set(ANN, id, [ANN, BEN, BEN])
+  assert.deepEqual(await tagged(id), [ANN, BEN])
+  assert.deepEqual(await tagNotes(BEN), [true], 'new, though the post is old')
+  await as(BEN, 'select mark_notifications_seen(now())')
+  await set(ANN, id, [BEN])
+  assert.deepEqual(await tagged(id), [BEN])
+  assert.deepEqual(await tagNotes(BEN), [false], 'a tag that stays is not news')
+
+  await assert.rejects(set(ANN, id, [BEN, CAT]), /row-level security/)
+  await assert.rejects(set(BEN, id, [BEN]), /your own posts/)
+  await assert.rejects(set(CAT, id, []), /your own posts/)
+  await assert.rejects(as(ANN, `insert into post_tags (post_id, user_id, created_at) values ($1, $2, now())`, [id, ANN]), /permission denied/)
+  await as(ANN, 'delete from friendships')
+  await set(ANN, id, [BEN, ANN])
+  assert.deepEqual(await tagged(id), [ANN, BEN], 'an old tag can stay after unfriending')
+  await set(ANN, id, [])
+  assert.deepEqual(await tagged(id), [])
 })

@@ -248,8 +248,9 @@ export async function listPhotos({ personId, kind, before }) {
       ? []
       : run(page(`${columns}, post_tags!inner(user_id)`).eq('post_tags.user_id', personId)),
   ])
-  // Nobody can be tagged in their own post, so these never overlap.
-  const both = [...uploaded, ...tagged].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+  // A post someone is tagged in and wrote themselves turns up in both.
+  const unique = new Map([...uploaded, ...tagged].map((post) => [post.id, post]))
+  const both = [...unique.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
   const posts = both.slice(0, PAGE_SIZE)
   const full = [uploaded, tagged].some((list) => list.length === PAGE_SIZE)
   const links = await getPhotoLinks(posts)
@@ -323,6 +324,10 @@ export const removeVote = (optionId, me) =>
 
 export const editPost = (id, body) =>
   run(supabase.from('posts').update({ body }).eq('id', id).select('body, edited_at').single())
+
+// Replaces who is tagged. Only yourself and friends can be added.
+export const setPostTags = (postId, personIds) =>
+  announce(run(supabase.rpc('set_post_tags', { p_post: postId, p_tags: personIds })))
 
 export async function deletePost(post) {
   if (hasNewPhotos(post)) return deletePostWithPhotos(post.id)

@@ -56,6 +56,7 @@ create index posts_photos_idx on public.posts using gin (photos);
 create table public.post_tags (
   post_id uuid not null references public.posts (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
   primary key (post_id, user_id)
 );
 
@@ -193,7 +194,7 @@ create policy "see tags on visible posts" on public.post_tags
 create policy "tag friends in your own posts" on public.post_tags
   for insert to authenticated
   with check (
-    user_id in (select public.my_friend_ids())
+    (user_id = (select auth.uid()) or user_id in (select public.my_friend_ids()))
     and exists (
       select 1 from public.posts p
        where p.id = post_id and p.author_id = (select auth.uid())
@@ -221,7 +222,8 @@ grant insert (requester_id, addressee_id) on public.friendships to authenticated
 grant update (status) on public.friendships to authenticated;
 grant select, delete on public.posts to authenticated;
 grant insert (author_id, body, photos) on public.posts to authenticated;
-grant select, insert, delete on public.post_tags to authenticated;
+grant select, delete on public.post_tags to authenticated;
+grant insert (post_id, user_id) on public.post_tags to authenticated;
 
 revoke all on function
   public.my_friend_ids(), public.my_tagged_post_ids(), public.ensure_profile(),
@@ -863,7 +865,7 @@ alter policy "delete own posts" on public.posts
 -- No tags on these, which would show them beyond the profile owner's friends.
 alter policy "tag friends in your own posts" on public.post_tags
   with check (
-    user_id in (select public.my_friend_ids())
+    (user_id = (select auth.uid()) or user_id in (select public.my_friend_ids()))
     and exists (
       select 1 from public.posts p
        where p.id = post_id and p.author_id = (select auth.uid()) and p.wall_id is null
@@ -969,6 +971,31 @@ revoke all on function public.mentionable(uuid), public.add_comment(uuid, text, 
 grant execute on function public.mentionable(uuid), public.add_comment(uuid, text, uuid[])
   to authenticated;
 
+-- Changing who is tagged ----------------------------------------------------------
+-- Leaves tags that stay alone, so nobody is told twice and people who are no longer
+-- friends don't get in the way. Security invoker: the policies still apply.
+
+create function public.set_post_tags(p_post uuid, p_tags uuid[])
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.posts p where p.id = p_post and p.author_id = auth.uid()
+  ) then
+    raise exception 'You can only change tags on your own posts';
+  end if;
+  delete from public.post_tags t where t.post_id = p_post and t.user_id <> all (p_tags);
+  insert into public.post_tags (post_id, user_id)
+  select p_post, wanted.id from (select distinct unnest(p_tags) as id) wanted
+   where not exists (
+     select 1 from public.post_tags t where t.post_id = p_post and t.user_id = wanted.id);
+end;
+$$;
+
+revoke all on function public.set_post_tags(uuid, uuid[]) from public, anon;
+grant execute on function public.set_post_tags(uuid, uuid[]) to authenticated;
+
 -- Notification list -----------------------------------------------------------
 -- Security invoker: the policies above still decide what the caller can see.
 -- "reply" is a comment left after yours on someone else's post. A comment that
@@ -1038,9 +1065,9 @@ as $$
         from public.comment_likes l join public.post_comments c on c.id = l.comment_id
        where c.author_id = auth.uid() and l.user_id <> auth.uid()
       union all
-      select 'tag', p.author_id, p.id, p.body, p.created_at
+      select 'tag', p.author_id, p.id, p.body, t.created_at
         from public.post_tags t join public.posts p on p.id = t.post_id
-       where t.user_id = auth.uid()
+       where t.user_id = auth.uid() and p.author_id <> auth.uid()
     ) n
     join public.profiles a on a.id = n.actor
     left join public.posts np on np.id = n.post_id
