@@ -150,6 +150,17 @@ textarea { display: block; resize: vertical; }
 .excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-label { color: var(--brand); font-weight: 600; }
 
+.friend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 12px 8px;
+  padding: 0;
+  list-style: none;
+}
+.friend-grid:empty { display: none; }
+.friend-grid a { display: grid; gap: 4px; justify-items: center; text-align: center; font-size: 13px; overflow-wrap: anywhere; }
+.show-all { justify-self: start; }
+
 /* Composer */
 .composer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .composer-actions .primary { margin-left: auto; }

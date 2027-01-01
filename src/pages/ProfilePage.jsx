@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import Avatar from '../components/Avatar'
 import ConfirmButton from '../components/ConfirmButton'
 import FriendButton from '../components/FriendButton'
+import FriendList from '../components/FriendList'
 import PostList from '../components/PostList'
 import ShareButton from '../components/ShareButton'
 import StatusBubble from '../components/StatusBubble'
@@ -58,6 +59,7 @@ function Profile({ id }) {
           </div>
         </div>
       </section>
+      {(isMe || isFriend) && <FriendList person={person} />}
       <PostList
         key={`${isFriend}-${version}`}
         authorId={id}

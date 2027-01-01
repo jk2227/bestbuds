@@ -5,7 +5,7 @@
 --
 -- Who can see what (enforced here, not in the client):
 --   profiles     any signed-in user
---   friendships, pokes  the two people involved
+--   friendships, pokes  the two people involved (friends also see your friend list)
 --   posts, statuses  the author, the author's friends, and anyone tagged
 --   photos, likes and comments   whoever can see the post they are on
 --
@@ -522,6 +522,28 @@ revoke all on function
 grant execute on function
   public.my_notifications(), public.mark_notifications_seen(timestamptz)
   to authenticated;
+
+-- Friend lists ----------------------------------------------------------------
+-- Same audience as someone's posts: themselves and their friends. Anyone else
+-- gets an empty list. Security definer because friendships are otherwise only
+-- visible to the two people in them; pending requests are never included.
+
+create function public.friends_of(p_user uuid)
+returns table (id uuid, name text, avatar_url text)
+language sql stable security definer set search_path = ''
+as $$
+  select p.id, p.name, p.avatar_url
+    from public.friendships f
+    join public.profiles p
+      on p.id = case when f.requester_id = p_user then f.addressee_id else f.requester_id end
+   where f.status = 'accepted'
+     and p_user in (f.requester_id, f.addressee_id)
+     and (p_user = auth.uid() or p_user in (select public.my_friend_ids()))
+   order by p.name;
+$$;
+
+revoke all on function public.friends_of(uuid) from public, anon;
+grant execute on function public.friends_of(uuid) to authenticated;
 
 -- Photo storage --------------------------------------------------------------
 -- Private bucket; the client shows photos through short-lived signed URLs.

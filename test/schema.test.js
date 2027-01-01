@@ -223,7 +223,7 @@ test('comments are deleted by their writer or the post author; likes only by the
 test('the newest migrations match schema.sql', async () => {
   const schema = await read('../supabase/schema.sql')
   // Paragraph by paragraph, since a later migration may replace a function in place.
-  for (const name of ['social-features', 'comment-likes']) {
+  for (const name of ['social-features', 'comment-likes', 'friend-lists']) {
     const migration = await read(`../supabase/2027-01-01-${name}.sql`)
     const body = migration.split('\nbegin;\n')[1].split('\ncommit;')[0]
     for (const part of body.trim().split('\n\n')) {
@@ -330,4 +330,20 @@ test('comment likes follow the comment, and tell its writer', async () => {
   assert.deepEqual(await kinds(BEN), [])
   await as(ANN, 'delete from post_comments')
   assert.equal((await db.query('select 1 from comment_likes')).rows.length, 0)
+})
+
+test('friend lists are for the person and their friends, without pending requests', async () => {
+  const list = async (viewer, who) =>
+    (await as(viewer, 'select name from friends_of($1)', [who])).map((p) => p.name)
+  await befriend(ANN, BEN)
+  await request(CAT, ANN)
+  assert.deepEqual(await list(ANN, ANN), ['Ben'], 'a pending request is not listed')
+  assert.deepEqual(await list(CAT, ANN), [], 'not for someone still waiting')
+  await accept(ANN)
+  assert.deepEqual(await list(ANN, ANN), ['Ben', 'Cat'])
+  assert.deepEqual(await list(BEN, ANN), ['Ben', 'Cat'], "a friend's friends")
+  assert.deepEqual(await list(BEN, CAT), [], 'not two steps away')
+  await as(BEN, 'delete from friendships where $1 in (requester_id, addressee_id)', [BEN])
+  assert.deepEqual(await list(BEN, ANN), [], 'gone after unfriending')
+  await assert.rejects(list(null, ANN), /permission denied/)
 })

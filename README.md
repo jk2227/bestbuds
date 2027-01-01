@@ -36,7 +36,8 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Comments can be deleted by their writer or the post's author
 - Notifications are worked out from the same data and shown only to the person they're for
 - Shared links only open for people who could already see the post
-- Friend requests, friendships and pokes: the two people involved
+- Friend lists: the person and their friends
+- Friend requests and pokes: the two people involved
 - Deleting an account removes everything in bestbuds but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag
 

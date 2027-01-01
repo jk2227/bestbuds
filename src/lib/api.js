@@ -65,6 +65,9 @@ export const listFriendships = () =>
       addressee:profiles!friendships_addressee_id_fkey(${PERSON})`),
   )
 
+// Empty unless it's you or a friend of yours.
+export const listFriendsOf = (personId) => run(supabase.rpc('friends_of', { p_user: personId }))
+
 export const requestFriend = (me, them) =>
   run(supabase.from('friendships').insert({ requester_id: me, addressee_id: them }))
 
