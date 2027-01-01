@@ -494,3 +494,42 @@ test("posts on a profile are for its owner's friends, and either person can dele
   assert.equal((await as(CAT, 'delete from posts returning id')).length, 0)
   assert.equal((await as(ANN, 'delete from posts returning id')).length, 1)
 })
+
+test('polls can take several votes each, and choices from friends', async () => {
+  const create = async (who, multiple, open) =>
+    (await as(who, `select create_poll('q', '{a,b}', $1, $2) as id`, [multiple, open]))[0].id
+  const add = async (who, poll, label) => (await as(who, 'select add_poll_option($1, $2) as id', [poll, label]))[0].id
+  const options = async (poll) => (await db.query('select id, label from poll_options where post_id = $1 order by position', [poll])).rows
+  const votes = async (poll, who) => (await db.query('select 1 from poll_votes where post_id = $1 and user_id = $2', [poll, who])).rows.length
+  await befriend(ANN, BEN)
+  const many = await create(ANN, true, true)
+  const one = await create(ANN, false, false)
+
+  const extra = await add(BEN, many, ' c ')
+  for (const o of await options(many)) await as(BEN, 'select vote($1)', [o.id])
+  await as(BEN, 'select vote($1)', [extra])
+  assert.equal(await votes(many, BEN), 3, 'voting twice for a choice counts once')
+  for (const o of await options(one)) {
+    await as(BEN, 'insert into poll_votes (post_id, user_id, option_id) values ($1, $2, $3)', [one, BEN, o.id])
+  }
+  assert.equal(await votes(one, BEN), 1, 'pick-one holds even when writing votes directly')
+
+  await assert.rejects(add(BEN, many, 'C'), /already one/)
+  await assert.rejects(add(BEN, one, 'x'), /row-level security/, 'a closed poll')
+  await add(ANN, one, 'x') // its author still can
+  await assert.rejects(add(CAT, many, 'x'), /row-level security/, 'a poll Cat cannot see')
+  await assert.rejects(as(BEN, `insert into poll_options (post_id, position, label, added_by) values ($1, 9, 'x', $2)`, [many, ANN]), /row-level security/)
+  const plain = await post(ANN)
+  await assert.rejects(add(ANN, plain, 'x'), /row-level security/, 'not a poll')
+  for (const label of 'defghij') await add(BEN, many, label)
+  await assert.rejects(add(BEN, many, 'k'), /up to 10/)
+
+  const remove = async (who, label) => (await as(who, 'delete from poll_options where post_id = $1 and label = $2 returning id', [many, label])).length
+  assert.equal(await remove(ANN, 'a'), 0, 'original choices stay')
+  assert.equal(await remove(BEN, 'c'), 1)
+  assert.equal(await votes(many, BEN), 2, 'its votes go with it')
+  assert.equal(await remove(ANN, 'd'), 1, "the poll's author can remove what friends added")
+  await add(BEN, many, 'again') // a freed place can be used
+  await as(BEN, 'delete from profiles')
+  assert.deepEqual((await options(many)).map((o) => o.label), ['a', 'b'])
+})

@@ -16,6 +16,7 @@ export default function Composer({ wall, onPosted }) {
   const [tagged, setTagged] = useState([])
   const [tagging, setTagging] = useState(false)
   const [choices, setChoices] = useState(null) // the poll's choices, or null for a normal post
+  const [pollRules, setPollRules] = useState({ multiple: true, open: true })
   const [busy, setBusy] = useState(null) // null | 'photos' | 'posting'
   const [error, setError] = useState(null)
   const fileInput = useRef(null)
@@ -69,7 +70,7 @@ export default function Composer({ wall, onPosted }) {
     setError(null)
     try {
       await (choices
-        ? api.createPoll({ question: body, options: filled })
+        ? api.createPoll({ question: body, options: filled, ...pollRules })
         : api.createPost({
             me: me.id,
             body,
@@ -103,7 +104,14 @@ export default function Composer({ wall, onPosted }) {
           rows={3}
           maxLength={5000}
         />
-        {choices && <PollChoices choices={choices} onChange={setChoices} />}
+        {choices && (
+          <PollChoices
+            choices={choices}
+            onChange={setChoices}
+            rules={pollRules}
+            onRulesChange={setPollRules}
+          />
+        )}
         {photos.length > 0 && (
           <ul className="previews">
             {photos.map((photo, i) => (
@@ -187,7 +195,7 @@ export default function Composer({ wall, onPosted }) {
   )
 }
 
-function PollChoices({ choices, onChange }) {
+function PollChoices({ choices, onChange, rules, onRulesChange }) {
   const set = (i, value) => onChange(choices.map((c, j) => (j === i ? value : c)))
   return (
     <div className="poll-choices">
@@ -208,6 +216,22 @@ function PollChoices({ choices, onChange }) {
           Add another choice
         </button>
       )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={rules.multiple}
+          onChange={(e) => onRulesChange({ ...rules, multiple: e.target.checked })}
+        />
+        People can pick more than one
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={rules.open}
+          onChange={(e) => onRulesChange({ ...rules, open: e.target.checked })}
+        />
+        Friends can add choices
+      </label>
     </div>
   )
 }

@@ -599,17 +599,22 @@ create trigger pokes_counted after insert on public.pokes
   for each row execute function public.count_poke();
 
 -- Polls -----------------------------------------------------------------------
--- A poll is a post whose body is the question. One vote each, which can change.
--- Whoever can see the post can vote and see who voted for what.
+-- A poll is a post whose body is the question. Whoever can see the post can vote
+-- and see who voted for what. Its author decides whether people can pick several
+-- choices (poll_multiple) and add their own (poll_open).
 
 alter table public.posts drop constraint posts_kind_check;
 alter table public.posts add constraint posts_kind_check check (kind in ('post', 'status', 'poll'));
+alter table public.posts
+  add column poll_multiple boolean not null default false,
+  add column poll_open boolean not null default false;
 
 create table public.poll_options (
   id uuid primary key default gen_random_uuid(),
   post_id uuid not null references public.posts (id) on delete cascade,
-  position smallint not null,
+  position smallint not null check (position between 1 and 10),
   label text not null check (btrim(label) <> '' and char_length(label) <= 100),
+  added_by uuid references public.profiles (id) on delete cascade, -- null for the original choices
   unique (post_id, position),
   unique (id, post_id)
 );
@@ -619,10 +624,11 @@ create table public.poll_votes (
   user_id uuid not null references public.profiles (id) on delete cascade,
   option_id uuid not null,
   created_at timestamptz not null default now(),
-  primary key (post_id, user_id),
+  primary key (post_id, user_id, option_id),
   foreign key (option_id, post_id) references public.poll_options (id, post_id) on delete cascade
 );
 
+create index poll_options_added_by_idx on public.poll_options (added_by);
 create index poll_votes_user_idx on public.poll_votes (user_id);
 create index poll_votes_option_idx on public.poll_votes (option_id);
 
@@ -632,6 +638,30 @@ alter table public.poll_votes enable row level security;
 create policy "see options of visible polls" on public.poll_options
   for select to authenticated
   using (exists (select 1 from public.posts p where p.id = post_id));
+
+create policy "add choices to open polls, or your own" on public.poll_options
+  for insert to authenticated
+  with check (
+    added_by = (select auth.uid())
+    and exists (
+      select 1 from public.posts p
+       where p.id = post_id and p.kind = 'poll'
+         and (p.poll_open or p.author_id = (select auth.uid()))
+    )
+  );
+
+create policy "poll author or adder removes an added choice" on public.poll_options
+  for delete to authenticated
+  using (
+    added_by is not null
+    and (
+      added_by = (select auth.uid())
+      or exists (
+        select 1 from public.posts p
+         where p.id = post_id and p.author_id = (select auth.uid())
+      )
+    )
+  );
 
 create policy "see votes on visible polls" on public.poll_votes
   for select to authenticated
@@ -644,20 +674,31 @@ create policy "vote on visible polls as yourself" on public.poll_votes
     and exists (select 1 from public.posts p where p.id = post_id)
   );
 
-create policy "change own vote" on public.poll_votes
-  for update to authenticated
-  using (user_id = (select auth.uid()))
-  with check (
-    user_id = (select auth.uid())
-    and exists (select 1 from public.posts p where p.id = post_id)
-  );
-
 create policy "take back own vote" on public.poll_votes
   for delete to authenticated
   using (user_id = (select auth.uid()));
 
--- Security definer because clients can't write kind or poll_options directly.
-create function public.create_poll(p_question text, p_options text[])
+-- In a pick-one poll, a new vote replaces the old one.
+create function public.replace_single_vote()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if not (select p.poll_multiple from public.posts p where p.id = new.post_id) then
+    delete from public.poll_votes v
+     where v.post_id = new.post_id and v.user_id = new.user_id and v.option_id <> new.option_id;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger poll_votes_single before insert on public.poll_votes
+  for each row execute function public.replace_single_vote();
+
+-- Security definer because clients can't write kind or the poll settings directly.
+create function public.create_poll(
+  p_question text, p_options text[], p_multiple boolean default false, p_open boolean default false
+)
 returns uuid
 language plpgsql security definer set search_path = ''
 as $$
@@ -670,8 +711,8 @@ begin
   if coalesce(cardinality(p_options), 0) not between 2 and 6 then
     raise exception 'A poll needs 2 to 6 choices';
   end if;
-  insert into public.posts (author_id, body, kind)
-  values (auth.uid(), btrim(coalesce(p_question, '')), 'poll')
+  insert into public.posts (author_id, body, kind, poll_multiple, poll_open)
+  values (auth.uid(), btrim(coalesce(p_question, '')), 'poll', p_multiple, p_open)
   returning id into new_id;
   insert into public.poll_options (post_id, position, label)
   select new_id, o.position, btrim(o.label)
@@ -684,13 +725,44 @@ create function public.vote(p_option uuid)
 returns void
 language plpgsql security invoker set search_path = ''
 as $$
+declare
+  poll uuid;
 begin
-  insert into public.poll_votes (post_id, user_id, option_id)
-  select o.post_id, auth.uid(), o.id from public.poll_options o where o.id = p_option
-  on conflict (post_id, user_id) do update set option_id = excluded.option_id;
-  if not found then
-    raise exception 'This poll isn''t available any more';
+  select o.post_id into poll from public.poll_options o where o.id = p_option;
+  if poll is null then
+    raise exception 'This choice isn''t available any more';
   end if;
+  insert into public.poll_votes (post_id, user_id, option_id)
+  values (poll, auth.uid(), p_option)
+  on conflict do nothing;
+end;
+$$;
+
+-- Security invoker: the policy above decides who may add one.
+create function public.add_poll_option(p_post uuid, p_label text)
+returns uuid
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  free smallint;
+  new_id uuid;
+begin
+  if exists (
+    select 1 from public.poll_options o
+     where o.post_id = p_post and lower(o.label) = lower(btrim(p_label))
+  ) then
+    raise exception 'That''s already one of the choices';
+  end if;
+  select min(n) into free from generate_series(1, 10) as n
+   where not exists (
+     select 1 from public.poll_options o where o.post_id = p_post and o.position = n);
+  if free is null then
+    raise exception 'A poll can have up to 10 choices';
+  end if;
+  insert into public.poll_options (post_id, position, label, added_by)
+  values (p_post, free, btrim(p_label), auth.uid())
+  returning id into new_id;
+  return new_id;
 end;
 $$;
 
@@ -850,17 +922,21 @@ grant select, delete on public.birthdays to authenticated;
 grant insert (user_id, month, day), update (user_id, month, day) on public.birthdays to authenticated;
 grant select on public.poke_streaks, public.poll_options to authenticated;
 grant select, delete on public.poll_votes to authenticated;
-grant insert (post_id, user_id, option_id), update (option_id) on public.poll_votes to authenticated;
+grant insert (post_id, user_id, option_id) on public.poll_votes to authenticated;
+grant delete on public.poll_options to authenticated;
+grant insert (post_id, position, label, added_by) on public.poll_options to authenticated;
 grant update (body) on public.posts to authenticated;
 
-revoke all on function public.count_poke(), public.stamp_edited_at() from public, anon, authenticated;
 revoke all on function
-  public.update_profile(text, text), public.create_poll(text, text[]), public.vote(uuid),
-  public.list_notifications()
+  public.count_poke(), public.stamp_edited_at(), public.replace_single_vote()
+  from public, anon, authenticated;
+revoke all on function
+  public.update_profile(text, text), public.create_poll(text, text[], boolean, boolean),
+  public.vote(uuid), public.add_poll_option(uuid, text), public.list_notifications()
   from public, anon;
 grant execute on function
-  public.update_profile(text, text), public.create_poll(text, text[]), public.vote(uuid),
-  public.list_notifications()
+  public.update_profile(text, text), public.create_poll(text, text[], boolean, boolean),
+  public.vote(uuid), public.add_poll_option(uuid, text), public.list_notifications()
   to authenticated;
 
 -- Photo storage --------------------------------------------------------------

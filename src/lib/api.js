@@ -14,13 +14,14 @@ import { supabase } from './supabase'
 const PERSON = 'id, name, avatar_url'
 const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON}),
   likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON}))`
-const POST = `id, kind, body, photos, created_at, edited_at,
+const POST = `id, kind, body, photos, created_at, edited_at, poll_multiple, poll_open,
   author:profiles!posts_author_id_fkey(${PERSON}),
   wall:profiles!posts_wall_id_fkey(${PERSON}),
   tags:post_tags(person:profiles!post_tags_user_id_fkey(${PERSON})),
   likes:post_likes(person:profiles!post_likes_user_id_fkey(${PERSON})),
   comments:post_comments(${COMMENT}),
-  options:poll_options!poll_options_post_id_fkey(id, label, position),
+  options:poll_options!poll_options_post_id_fkey(id, label, position,
+    adder:profiles!poll_options_added_by_fkey(id, name)),
   votes:poll_votes!poll_votes_post_id_fkey(option_id,
     person:profiles!poll_votes_user_id_fkey(${PERSON}))`
 
@@ -209,13 +210,27 @@ export async function createPost({ me, body, photos, tagIds, wallId }) {
   }
 }
 
-export const createPoll = ({ question, options }) =>
-  run(supabase.rpc('create_poll', { p_question: question, p_options: options }))
+// multiple: people can pick several choices. open: friends can add their own.
+export const createPoll = ({ question, options, multiple, open }) =>
+  run(
+    supabase.rpc('create_poll', {
+      p_question: question,
+      p_options: options,
+      p_multiple: multiple,
+      p_open: open,
+    }),
+  )
 
+export const addPollOption = (postId, label) =>
+  run(supabase.rpc('add_poll_option', { p_post: postId, p_label: label }))
+
+export const removePollOption = (id) => run(supabase.from('poll_options').delete().eq('id', id))
+
+// In a pick-one poll this replaces your earlier vote.
 export const vote = (optionId) => run(supabase.rpc('vote', { p_option: optionId }))
 
-export const removeVote = (postId, me) =>
-  run(supabase.from('poll_votes').delete().eq('post_id', postId).eq('user_id', me))
+export const removeVote = (optionId, me) =>
+  run(supabase.from('poll_votes').delete().eq('option_id', optionId).eq('user_id', me))
 
 export const editPost = (id, body) =>
   run(supabase.from('posts').update({ body }).eq('id', id).select('body, edited_at').single())

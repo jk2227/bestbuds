@@ -191,6 +191,8 @@ legend { padding: 0; }
 .editor { display: grid; gap: 8px; }
 .edit-profile label, .edit-profile fieldset { display: grid; gap: 4px; }
 .poll-choices { display: grid; gap: 8px; justify-items: start; }
+.check { display: flex; align-items: center; gap: 8px; }
+.add-choice { justify-self: start; }
 .poll { display: grid; gap: 8px; }
 .poll-option {
   position: relative;
