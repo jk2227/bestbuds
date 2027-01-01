@@ -15,11 +15,7 @@ Live at https://ogfb.vercel.app. It shares a Supabase project with `people-memor
    `https://<project>.supabase.co/auth/v1/callback` added to the client's redirect URIs.
 3. **Redirects**: under Authentication → URL Configuration, add `http://localhost:5173` and the
    production URL to the redirect list. Otherwise sign-in lands on the project's Site URL.
-4. **Keys**: copy `.env.example` to `.env.local` and fill it in. Set the same variables in Vercel.
-5. **Google Photos** (optional; the button is hidden without `VITE_GOOGLE_CLIENT_ID`): in the Google
-   Cloud project, enable the Google Photos Picker API, add the
-   `photospicker.mediaitems.readonly` scope to the consent screen, and add the site and
-   `http://localhost:5173` to the OAuth client's authorized JavaScript origins.
+4. **Keys**: copy `.env.example` to `.env.local` and fill it in. Set the same two variables in Vercel.
 
 ```
 npm install
@@ -38,10 +34,3 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 - Only friends can be tagged, and a tagged person can remove their own tag
 
 Photos are shrunk to 1600px JPEGs in the browser, which also strips location data.
-
-## Google Photos
-
-Google doesn't let apps browse a photo library. The composer opens Google's own picker instead and
-only receives the photos chosen there. Access is asked for on first use, kept in memory and gone on
-reload. `api/google-photo.js` (a Vercel function) downloads each picked photo, because Google's image
-server refuses that request from a browser. From there photos are handled like any upload.
