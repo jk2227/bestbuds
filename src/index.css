@@ -8,7 +8,6 @@
   --page: #f3f7f4;
   --accent: #e39a2d;
   --red: #a8322a;
-  --hexagon: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 }
 
 * { box-sizing: border-box; }
@@ -127,7 +126,7 @@ textarea { display: block; resize: vertical; }
   display: inline-grid;
   flex: none;
   place-items: center;
-  clip-path: var(--hexagon);
+  border-radius: 50%;
   background: var(--tint);
   color: var(--brand);
   font-weight: 600;
