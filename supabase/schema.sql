@@ -392,14 +392,14 @@ grant execute on function public.set_status(text), public.poke(uuid) to authenti
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('post-photos', 'post-photos', false, 5242880, array['image/jpeg']);
 
-create policy "ogfb: upload to own folder" on storage.objects
+create policy "bestbuds: upload to own folder" on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'post-photos'
     and split_part(name, '/', 1) = (select auth.uid())::text
   );
 
-create policy "ogfb: see photos in visible posts" on storage.objects
+create policy "bestbuds: see photos in visible posts" on storage.objects
   for select to authenticated
   using (
     bucket_id = 'post-photos'
@@ -409,7 +409,7 @@ create policy "ogfb: see photos in visible posts" on storage.objects
     )
   );
 
-create policy "ogfb: delete own photos" on storage.objects
+create policy "bestbuds: delete own photos" on storage.objects
   for delete to authenticated
   using (
     bucket_id = 'post-photos'

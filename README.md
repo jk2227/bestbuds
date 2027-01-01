@@ -3,8 +3,7 @@
 A small social network: Google sign-in, friends, posts with text and photos, tagging, likes, comments, statuses, pokes, and a feed.
 Vite + React, Supabase (auth, Postgres, storage), hosted on Vercel.
 
-Live at https://bestbuds-app.vercel.app. Formerly called ogfb; the GitHub repo, Vercel project and a few
-database policy names still use that. It shares a Supabase project with `people-memory` and
+Live at https://bestbuds-app.vercel.app. It shares a Supabase project with `people-memory` and
 `ticket-to-ride`. Deploy with `vercel deploy --prod`.
 
 ## Setup
