@@ -49,10 +49,13 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 
 Vercel calls `api/digest.js` once a day, and anyone with unread notifications gets one email. It needs:
 
-- `SMTP_USER` and `SMTP_PASS`, for example a Gmail address and an app password. Set `SMTP_HOST`,
-  `SMTP_PORT` and `MAIL_FROM` for other providers.
-- `CRON_SECRET`, a long random value. The database only answers to it, so store its hash there too:
-  `insert into digest_key (key_hash) values ('<sha256 of CRON_SECRET, in hex>');`
+- `CRON_SECRET`, a long random value. The database only answers to it, so store its SHA-256 there:
+  `insert into digest_key (key_hash) values ('<hash>');`
+- A way to send, either of:
+  - `MAIL_SCRIPT_URL`: the web app address of `scripts/send-mail.gs`, deployed at script.google.com
+    from the sending Google account. Its `KEY_HASH` is the SHA-256 of `mailKey(CRON_SECRET)` in
+    `api/_mail.js`.
+  - `SMTP_USER` and `SMTP_PASS`, plus `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM` if it isn't Gmail.
 
 ## Photos
 

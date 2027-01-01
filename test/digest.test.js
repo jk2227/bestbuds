@@ -1,6 +1,9 @@
-import { test } from 'node:test'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeDigest } from '../api/_digest.js'
+import { mailer, mailKey } from '../api/_mail.js'
 import { GET } from '../api/digest.js'
 import * as unsubscribe from '../api/unsubscribe.js'
 
@@ -41,4 +44,40 @@ test('opening the unsubscribe link changes nothing by itself', async () => {
   const bad = await unsubscribe.GET(new Request('http://x/api/unsubscribe?token="><script>'))
   assert.equal(bad.status, 400)
   assert.ok(!(await bad.text()).includes('<script>'))
+})
+
+test('the Google script sends for the right key only, one person at a time', async () => {
+  // Runs the real script with stand-ins for the Google services it uses.
+  const sha = (text) => createHash('sha256').update(text).digest()
+  const sent = []
+  const source = (await readFile(new URL('../scripts/send-mail.gs', import.meta.url), 'utf8')).replace(
+    'PASTE_MAIL_KEY_HASH', sha(mailKey('secret')).toString('hex'))
+  const doPost = new Function('Utilities', 'MailApp', 'ContentService', `${source}; return doPost`)(
+    { DigestAlgorithm: {}, Charset: {}, computeDigest: (_a, text) => [...new Int8Array(sha(text))] }, // signed bytes, like Google's
+    { sendEmail: (mail) => { if (mail.to === 'full@x.test') throw new RangeError('quota'); sent.push(mail) } },
+    { MimeType: {}, createTextOutput: (text) => ({ setMimeType: () => text }) },
+  )
+  let secret = 'secret'
+  mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    assert.ok(!body.includes('"secret"'), 'CRON_SECRET itself is never sent')
+    return new Response(doPost({ postData: { contents: body } }))
+  })
+  process.env.MAIL_SCRIPT_URL = 'https://script.test'
+  const send = (to) => {
+    process.env.CRON_SECRET = secret
+    return mailer()({ to, subject: 'S', text: 'T', html: '<p>T</p>', headers: {} })
+  }
+  await send('ann@x.test')
+  assert.deepEqual(sent, [{ to: 'ann@x.test', subject: 'S', body: 'T', htmlBody: '<p>T</p>', name: 'bestbuds' }])
+  await assert.rejects(send('ann@x.test,ben@x.test'), /One recipient/)
+  await assert.rejects(send('full@x.test'), /RangeError/)
+  secret = 'other'
+  await assert.rejects(send('ann@x.test'), /Not allowed/)
+  mock.restoreAll()
+  mock.method(globalThis, 'fetch', async () => new Response('<html>Sign in</html>'))
+  await assert.rejects(send('ann@x.test'), /no answer \(200\)/)
+  mock.restoreAll()
+  assert.equal(sent.length, 1)
+  for (const name of ['MAIL_SCRIPT_URL', 'CRON_SECRET']) delete process.env[name]
+  assert.equal(mailer(), null)
 })
