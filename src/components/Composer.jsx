@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
+import { googlePhotosEnabled } from '../lib/googlePhotos'
 import { preparePhoto } from '../lib/images'
 import { useSession } from '../lib/session'
+import { useGooglePhotos } from '../lib/useGooglePhotos'
 
 const MAX_PHOTOS = 10
 
@@ -20,7 +22,15 @@ export default function Composer({ onPosted }) {
   latest.current = photos
   useEffect(() => () => latest.current.forEach((p) => URL.revokeObjectURL(p.url)), [])
 
-  const addPhotos = async (e) => {
+  const addBlobs = (blobs) => {
+    const room = MAX_PHOTOS - latest.current.length
+    const added = blobs.slice(0, room).map((blob) => ({ blob, url: URL.createObjectURL(blob) }))
+    setPhotos((list) => [...list, ...added])
+  }
+
+  const google = useGooglePhotos({ userId: me.id, onPhotos: addBlobs, onError: setError })
+
+  const addFiles = async (e) => {
     const files = [...e.target.files]
     e.target.value = '' // so the same file can be picked again
     const room = MAX_PHOTOS - photos.length
@@ -28,8 +38,7 @@ export default function Composer({ onPosted }) {
     setBusy('photos')
     for (const file of files.slice(0, room)) {
       try {
-        const blob = await preparePhoto(file)
-        setPhotos((list) => [...list, { blob, url: URL.createObjectURL(blob) }])
+        addBlobs([await preparePhoto(file)])
       } catch (err) {
         setError(err.message)
       }
@@ -119,6 +128,7 @@ export default function Composer({ onPosted }) {
           </p>
         )}
         {tagging && <TagPicker friends={friends} tagged={tagged} onToggle={toggleTag} />}
+        {google.state && <GooglePhotosStatus state={google.state} onCancel={google.cancel} />}
         <div className="composer-actions">
           <input
             ref={fileInput}
@@ -126,7 +136,7 @@ export default function Composer({ onPosted }) {
             accept="image/jpeg,image/png,image/webp,image/gif"
             multiple
             hidden
-            onChange={addPhotos}
+            onChange={addFiles}
           />
           <button
             type="button"
@@ -135,12 +145,26 @@ export default function Composer({ onPosted }) {
           >
             {busy === 'photos' ? 'Adding…' : 'Add photos'}
           </button>
+          {googlePhotosEnabled && (
+            <button
+              type="button"
+              disabled={busy !== null || google.state !== null || photos.length >= MAX_PHOTOS}
+              onClick={() => {
+                setError(null)
+                google.start(MAX_PHOTOS - photos.length)
+              }}
+            >
+              Google Photos
+            </button>
+          )}
           <button type="button" aria-expanded={tagging} onClick={() => setTagging(!tagging)}>
             {tagging ? 'Done tagging' : 'Tag friends'}
           </button>
           <button
             className="primary"
-            disabled={busy !== null || (!body.trim() && photos.length === 0)}
+            disabled={
+              busy !== null || google.state !== null || (!body.trim() && photos.length === 0)
+            }
           >
             {busy === 'posting' ? 'Posting…' : 'Post'}
           </button>
@@ -148,6 +172,26 @@ export default function Composer({ onPosted }) {
         {error && <p className="error">{error}</p>}
       </div>
     </form>
+  )
+}
+
+function GooglePhotosStatus({ state, onCancel }) {
+  return (
+    <p className="google-status" role="status">
+      {state.step === 'connecting' && 'Connecting to Google Photos…'}
+      {state.step === 'picking' && (
+        <span>
+          Choose photos in the Google Photos tab and press Done. They'll appear here. No tab?{' '}
+          <a href={state.url} target="_blank" rel="noreferrer">
+            Open Google Photos
+          </a>
+        </span>
+      )}
+      {state.step === 'importing' && 'Adding your photos…'}
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </p>
   )
 }
 
