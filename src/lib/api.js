@@ -1,14 +1,25 @@
-import { getPhotoLinks, removeAllPhotos, removePhotos, uploadPhotos } from './photos'
+import { WORDING } from './notifications'
+import {
+  getPhotoLinks,
+  removeAllPhotos,
+  removePhotos,
+  tidyAvatars,
+  uploadAvatar,
+  uploadPhotos,
+} from './photos'
 import { supabase } from './supabase'
 
 const PERSON = 'id, name, avatar_url'
 const COMMENT = `id, body, created_at, author:profiles!post_comments_author_id_fkey(${PERSON}),
   likes:comment_likes(person:profiles!comment_likes_user_id_fkey(${PERSON}))`
-const POST = `id, kind, body, photos, created_at,
+const POST = `id, kind, body, photos, created_at, edited_at,
   author:profiles!posts_author_id_fkey(${PERSON}),
   tags:post_tags(person:profiles!post_tags_user_id_fkey(${PERSON})),
   likes:post_likes(person:profiles!post_likes_user_id_fkey(${PERSON})),
-  comments:post_comments(${COMMENT})`
+  comments:post_comments(${COMMENT}),
+  options:poll_options!poll_options_post_id_fkey(id, label, position),
+  votes:poll_votes!poll_votes_post_id_fkey(option_id,
+    person:profiles!poll_votes_user_id_fkey(${PERSON}))`
 
 export const PAGE_SIZE = 20
 
@@ -24,10 +35,32 @@ export const getProfile = (id) =>
   run(
     supabase
       .from('profiles')
-      .select(`${PERSON}, status:posts!profiles_status_post_id_fkey(id, body, created_at)`)
+      .select(
+        `${PERSON}, birthday:birthdays(month, day),
+        status:posts!profiles_status_post_id_fkey(id, body, created_at)`,
+      )
       .eq('id', id)
       .maybeSingle(),
   )
+
+// avatar: nothing to keep it, 'google', or a prepared picture.
+export async function updateProfile({ name, avatar }) {
+  const p_avatar = avatar instanceof Blob ? await uploadAvatar(avatar) : avatar || null
+  const profile = await run(supabase.rpc('update_profile', { p_name: name, p_avatar }))
+  if (avatar) await tidyAvatars()
+  return profile
+}
+
+export const setBirthday = (me, birthday) =>
+  run(
+    birthday
+      ? supabase.from('birthdays').upsert({ user_id: me, ...birthday })
+      : supabase.from('birthdays').delete().eq('user_id', me),
+  )
+
+// Yours and your friends'.
+export const listBirthdays = () =>
+  run(supabase.from('birthdays').select(`month, day, person:profiles(${PERSON})`))
 
 // An empty status clears the current one.
 export const setStatus = (body) => run(supabase.rpc('set_status', { p_body: body }))
@@ -86,6 +119,9 @@ export const listPokes = () =>
       .order('created_at', { ascending: false }),
   )
 
+export const listPokeStreaks = () =>
+  run(supabase.from('poke_streaks').select('low_id, high_id, count, last_at'))
+
 // Also answers their poke, if there is one.
 export const poke = (personId) => run(supabase.rpc('poke', { p_to: personId }))
 
@@ -95,8 +131,8 @@ export const dismissPoke = (from, me) =>
 // Notifications ----------------------------------------------------------------
 
 export async function listNotifications() {
-  const rows = await run(supabase.rpc('my_notifications'))
-  return rows.map(({ actor_id, actor_name, actor_avatar_url, ...n }) => ({
+  const rows = await run(supabase.rpc('list_notifications'))
+  return rows.filter((n) => n.kind in WORDING).map(({ actor_id, actor_name, actor_avatar_url, ...n }) => ({
     ...n,
     actor: { id: actor_id, name: actor_name, avatar_url: actor_avatar_url },
   }))
@@ -113,6 +149,8 @@ const selectPosts = () =>
     .select(POST)
     .order('created_at', { referencedTable: 'likes' })
     .order('created_at', { referencedTable: 'comments' })
+    .order('position', { referencedTable: 'options' })
+    .order('created_at', { referencedTable: 'votes' })
 
 // Null when it doesn't exist or the caller may not see it.
 export async function getPost(id) {
@@ -154,6 +192,17 @@ export async function createPost({ body, photos, tagIds }) {
     throw error
   }
 }
+
+export const createPoll = ({ question, options }) =>
+  run(supabase.rpc('create_poll', { p_question: question, p_options: options }))
+
+export const vote = (optionId) => run(supabase.rpc('vote', { p_option: optionId }))
+
+export const removeVote = (postId, me) =>
+  run(supabase.from('poll_votes').delete().eq('post_id', postId).eq('user_id', me))
+
+export const editPost = (id, body) =>
+  run(supabase.from('posts').update({ body }).eq('id', id).select('body, edited_at').single())
 
 export async function deletePost(post) {
   await run(supabase.from('posts').delete().eq('id', post.id))

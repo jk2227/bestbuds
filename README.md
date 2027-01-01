@@ -1,6 +1,6 @@
 # bestbuds
 
-A small social network: Google sign-in, friends, posts with text and photos, tagging, likes, comments, statuses, pokes, and a feed.
+A small social network: Google sign-in, friends, posts with text and photos, tagging, polls, likes, comments, statuses, pokes, birthdays, and a feed.
 Vite + React, Supabase (auth, Postgres, storage), hosted on Vercel.
 
 Live at https://bestbuds-app.vercel.app. It shares a Supabase project with `people-memory` and
@@ -30,13 +30,14 @@ npm test        # checks the access rules against an in-process Postgres
 
 Enforced by row level security in `supabase/schema.sql`, not by the client.
 
-- Names and avatars: anyone signed in
+- Names and avatars: anyone signed in. Uploaded avatars sit behind unguessable links (`api/avatar.js`)
 - Posts and their photos: the author, the author's friends, and anyone tagged
 - Likes and comments: whoever can see the post, who can also add their own and like comments
 - Comments can be deleted by their writer or the post's author
 - Notifications are worked out from the same data and shown only to the person they're for
 - Shared links only open for people who could already see the post
-- Friend lists: the person and their friends
+- Friend lists and birthdays: the person and their friends
+- Poll votes: whoever can see the poll, with names
 - Friend requests and pokes: the two people involved
 - Deleting an account removes everything in bestbuds but not the login, which other apps share
 - Only friends can be tagged, and a tagged person can remove their own tag

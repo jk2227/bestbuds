@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import Birthdays from '../components/Birthdays'
 import Composer from '../components/Composer'
 import PokeNotices from '../components/PokeNotices'
 import PostList from '../components/PostList'
@@ -13,6 +14,7 @@ export default function FeedPage() {
   return (
     <>
       <PokeNotices />
+      <Birthdays />
       <Composer onPosted={() => setVersion((v) => v + 1)} />
       <Suggestions limit={3} />
       {/* Friends count is in the key so the feed refreshes when it changes. */}

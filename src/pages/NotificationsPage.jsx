@@ -4,19 +4,10 @@ import Avatar from '../components/Avatar'
 import FriendButton from '../components/FriendButton'
 import PokeButton from '../components/PokeButton'
 import { formatTime } from '../lib/format'
+import { WORDING } from '../lib/notifications'
 import { useSession } from '../lib/session'
 
 const keyOf = (n) => [n.kind, n.actor.id, n.post_id, n.created_at].join()
-
-const WORDING = {
-  request: () => 'sent you a friend request',
-  accepted: () => 'accepted your friend request',
-  poke: () => 'poked you',
-  like: (n) => `liked your ${n.post_kind}`,
-  comment: (n) => `commented on your ${n.post_kind}`,
-  comment_like: () => 'liked your comment',
-  tag: () => 'tagged you in a post',
-}
 
 export default function NotificationsPage() {
   const { notifications, markNotificationsSeen, linkTo, pokes } = useSession()

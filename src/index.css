@@ -39,7 +39,7 @@ button.primary { background: var(--brand); border-color: var(--brand); color: #f
 button.primary:hover:not(:disabled) { background: #185a44; }
 button.link { padding: 0; border: 0; background: none; }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
-input[type='search'], input[type='text'], textarea {
+input[type='search'], input[type='text'], textarea, select {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--line);
@@ -47,6 +47,9 @@ input[type='search'], input[type='text'], textarea {
   background: #fff;
 }
 textarea { display: block; resize: vertical; }
+select { width: auto; }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { padding: 0; }
 
 .muted { color: var(--muted); }
 .error { color: var(--red); }
@@ -185,6 +188,25 @@ textarea { display: block; resize: vertical; }
 .photos.single img { width: auto; max-width: 100%; max-height: 480px; aspect-ratio: auto; }
 .post-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px; }
 
+.editor { display: grid; gap: 8px; }
+.edit-profile label, .edit-profile fieldset { display: grid; gap: 4px; }
+.poll-choices { display: grid; gap: 8px; justify-items: start; }
+.poll { display: grid; gap: 8px; }
+.poll-option {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  text-align: left;
+}
+.poll-option[aria-pressed='true'] { border-color: var(--brand); font-weight: 600; }
+.poll-option > span { position: relative; }
+.poll-option > .poll-bar { position: absolute; inset: 0 auto 0 0; background: var(--tint); }
+.poll-label { overflow-wrap: anywhere; min-width: 0; }
+
 .likes { color: var(--muted); font-size: 13px; }
 .comments { display: grid; gap: 8px; justify-items: start; padding: 10px; border-radius: 10px; background: var(--page); }
 .comments form { width: 100%; }
@@ -220,5 +242,5 @@ textarea { display: block; resize: vertical; }
   button:not(.link, .chip) { min-height: 36px; }
   .topbar nav a { padding-block: 8px; }
   .previews button { width: 32px; height: 32px; min-height: 0; }
-  input, textarea { font-size: 16px; }
+  input, textarea, select { font-size: 16px; }
 }

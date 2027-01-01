@@ -5,6 +5,8 @@ import { formatTime } from '../lib/format'
 import { useSession } from '../lib/session'
 import Avatar from './Avatar'
 import ConfirmButton from './ConfirmButton'
+import Poll from './Poll'
+import PostEditor from './PostEditor'
 import { Comments, LikeSummary } from './PostReactions'
 import ShareButton from './ShareButton'
 
@@ -15,6 +17,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [writing, setWriting] = useState(false)
+  const [editing, setEditing] = useState(false)
   const liked = post.likes.some((p) => p.id === me.id)
 
   const act = async (action, done) => {
@@ -57,6 +60,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
         <p className="byline">
           <PersonLink person={post.author} />
           {post.kind === 'status' && ' set a status'}
+          {post.kind === 'poll' && ' asked'}
           {post.tags.length > 0 && ' is with '}
           {post.tags.map((person, i) => (
             <Fragment key={person.id}>
@@ -65,9 +69,20 @@ export default function PostCard({ post, onDeleted, onChanged }) {
             </Fragment>
           ))}
         </p>
-        {post.body && (
+        {editing && (
+          <PostEditor
+            post={post}
+            onCancel={() => setEditing(false)}
+            onSaved={(saved) => {
+              setEditing(false)
+              onChanged((p) => ({ ...p, ...saved }))
+            }}
+          />
+        )}
+        {post.body && !editing && (
           <p className={post.kind === 'status' ? 'bubble' : 'post-body'}>{post.body}</p>
         )}
+        {post.kind === 'poll' && <Poll post={post} onChanged={onChanged} />}
         {post.photoLinks.length > 0 && (
           <div className={`photos ${post.photoLinks.length === 1 ? 'single' : ''}`}>
             {post.photoLinks.map(({ small, full }, i) => (
@@ -82,6 +97,7 @@ export default function PostCard({ post, onDeleted, onChanged }) {
         )}
         <p className="post-meta">
           <time dateTime={post.created_at}>{formatTime(post.created_at)}</time>
+          {post.edited_at && <span>Edited</span>}
           <button className="link" disabled={busy} onClick={toggleLike}>
             {liked ? 'Unlike' : 'Like'}
           </button>
@@ -89,6 +105,11 @@ export default function PostCard({ post, onDeleted, onChanged }) {
             Comment
           </button>
           <ShareButton className="link" path={`/posts/${post.id}`} title="A post on bestbuds" />
+          {post.author.id === me.id && post.kind !== 'poll' && !editing && (
+            <button className="link" onClick={() => setEditing(true)}>
+              Edit
+            </button>
+          )}
           {post.author.id === me.id && (
             <ConfirmButton
               label="Delete"

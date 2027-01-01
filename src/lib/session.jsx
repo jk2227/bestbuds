@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import * as api from './api'
 
 const POLL_MS = 60_000
+const STREAK_MS = 7 * 86_400_000
 
 const SessionContext = createContext(null)
 export const useSession = () => useContext(SessionContext)
@@ -11,19 +12,22 @@ export function SessionProvider({ signOut, children }) {
   const [me, setMe] = useState(null)
   const [friendships, setFriendships] = useState([])
   const [pokeRows, setPokeRows] = useState([])
+  const [streakRows, setStreakRows] = useState([])
   const [notifications, setNotifications] = useState([])
   const [error, setError] = useState(null)
 
   // Friendships and pokes together: both change who can do what to whom.
   // Notifications come along because answering a request or poke removes one.
   const reloadFriends = useCallback(async () => {
-    const [friendships, pokes, notifications] = await Promise.all([
+    const [friendships, pokes, streaks, notifications] = await Promise.all([
       api.listFriendships(),
       api.listPokes(),
+      api.listPokeStreaks(),
       api.listNotifications(),
     ])
     setFriendships(friendships)
     setPokeRows(pokes)
+    setStreakRows(streaks)
     setNotifications(notifications)
   }, [])
 
@@ -84,6 +88,7 @@ export function SessionProvider({ signOut, children }) {
     const inState = (state) => links.filter((l) => l.state === state).sort(byName)
     return {
       me,
+      updateMe: setMe,
       signOut,
       reloadFriends,
       notifications,
@@ -95,6 +100,11 @@ export function SessionProvider({ signOut, children }) {
       pokes: {
         received: pokeRows.filter((p) => p.to_id === me.id).map((p) => p.sender),
         sentTo: new Set(pokeRows.filter((p) => p.from_id === me.id).map((p) => p.to_id)),
+        // A streak ends after a week without a poke; the database uses the same rule.
+        streakWith: (personId) => {
+          const row = streakRows.find((s) => s.low_id === personId || s.high_id === personId)
+          return row && Date.now() - new Date(row.last_at) < STREAK_MS ? row.count : 0
+        },
       },
       linkTo: (personId) => links.find((l) => l.person.id === personId),
     }
@@ -102,6 +112,7 @@ export function SessionProvider({ signOut, children }) {
     me,
     friendships,
     pokeRows,
+    streakRows,
     notifications,
     unreadCount,
     markNotificationsSeen,

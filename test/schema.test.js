@@ -126,7 +126,8 @@ test('posts cannot be forged, edited, or deleted by others', async () => {
   const id = await post(ANN)
   await assert.rejects(
     as(BEN, `insert into posts (author_id, body) values ($1, 'x')`, [ANN]), /row-level security/)
-  await assert.rejects(as(ANN, `update posts set body = 'x'`), /permission denied/)
+  assert.equal((await as(BEN, `update posts set body = 'x' returning id`)).length, 0)
+  await assert.rejects(as(ANN, 'update posts set author_id = $1', [BEN]), /permission denied/)
   assert.equal((await as(BEN, 'delete from posts returning id')).length, 0)
   assert.deepEqual(await visible(ANN), [id])
   assert.equal((await as(ANN, 'delete from posts returning id')).length, 1)
@@ -223,7 +224,7 @@ test('comments are deleted by their writer or the post author; likes only by the
 test('the newest migrations match schema.sql', async () => {
   const schema = await read('../supabase/schema.sql')
   // Paragraph by paragraph, since a later migration may replace a function in place.
-  for (const name of ['social-features', 'comment-likes', 'friend-lists']) {
+  for (const name of ['social-features', 'friend-lists', 'birthdays-polls-edits']) {
     const migration = await read(`../supabase/2027-01-01-${name}.sql`)
     const body = migration.split('\nbegin;\n')[1].split('\ncommit;')[0]
     for (const part of body.trim().split('\n\n')) {
@@ -278,7 +279,7 @@ test('pokes: friends only, one at a time, answered by poking back', async () => 
 
 test('notifications cover what others did to you, and only you see them', async () => {
   const list = async (who) =>
-    (await as(who, 'select * from my_notifications()')).map((n) => `${n.kind}:${n.actor_name}${n.unread ? '*' : ''}`).sort()
+    (await as(who, 'select * from list_notifications()')).map((n) => `${n.kind}:${n.actor_name}${n.unread ? '*' : ''}`).sort()
   await request(ANN, BEN)
   assert.deepEqual(await list(BEN), ['request:Ann*'])
   assert.deepEqual(await list(ANN), [])
@@ -296,7 +297,7 @@ test('notifications cover what others did to you, and only you see them', async 
   assert.deepEqual(await list(BEN), ['tag:Ann*'])
   assert.deepEqual(await list(CAT), [])
 
-  const newest = (await as(ANN, 'select max(created_at) as t from my_notifications()'))[0].t
+  const newest = (await as(ANN, 'select max(created_at) as t from list_notifications()'))[0].t
   await db.query(`update pokes set created_at = now() + interval '1 second'`)
   await as(ANN, 'select mark_notifications_seen($1)', [newest])
   await as(BEN, 'delete from post_likes where user_id = $1', [BEN])
@@ -309,7 +310,7 @@ test('notifications cover what others did to you, and only you see them', async 
   assert.deepEqual(await as(BEN, 'select * from notification_reads'), [])
   await assert.rejects(as(BEN, `insert into notification_reads values ($1, now())`, [ANN]), /permission denied/)
   await assert.rejects(as(BEN, 'update friendships set accepted_at = now()'), /permission denied/)
-  await assert.rejects(as(null, 'select * from my_notifications()'), /permission denied/)
+  await assert.rejects(as(null, 'select * from list_notifications()'), /permission denied/)
 })
 
 test('comment likes follow the comment, and tell its writer', async () => {
@@ -317,7 +318,7 @@ test('comment likes follow the comment, and tell its writer', async () => {
   const id = await post(ANN)
   const comment = (await as(BEN, `insert into post_comments (post_id, author_id, body) values ($1, $2, 'yo') returning id`, [id, BEN]))[0].id
   const like = (who, as_ = who) => as(who, 'insert into comment_likes (comment_id, user_id) values ($1, $2)', [comment, as_])
-  const kinds = async (who) => (await as(who, 'select kind, excerpt from my_notifications()')).map((n) => `${n.kind}:${n.excerpt}`)
+  const kinds = async (who) => (await as(who, 'select kind, excerpt from list_notifications()')).map((n) => `${n.kind}:${n.excerpt}`)
   await assert.rejects(like(CAT), /row-level security/)
   await assert.rejects(like(ANN, BEN), /row-level security/)
   await assert.rejects(as(null, 'select * from comment_likes'), /permission denied/)
@@ -346,4 +347,116 @@ test('friend lists are for the person and their friends, without pending request
   await as(BEN, 'delete from friendships where $1 in (requester_id, addressee_id)', [BEN])
   assert.deepEqual(await list(BEN, ANN), [], 'gone after unfriending')
   await assert.rejects(list(null, ANN), /permission denied/)
+})
+
+test('people edit their own name and picture, and only with pictures they own', async () => {
+  const update = async (who, name, avatar = null) =>
+    (await as(who, 'select name, avatar_url from update_profile($1, $2)', [name, avatar]))[0]
+  const pic = (who) => `${who}/avatar/11111111-1111-4111-8111-111111111111.jpg`
+  assert.deepEqual(await update(ANN, '  Annie '), { name: 'Annie', avatar_url: null })
+  assert.equal((await update(ANN, 'Annie', pic(ANN))).avatar_url, `/api/avatar?path=${pic(ANN)}`)
+  assert.equal((await update(ANN, 'Ann')).avatar_url, `/api/avatar?path=${pic(ANN)}`, 'null keeps it')
+  for (const bad of [pic(BEN), 'https://evil.example/x.png', `${pic(ANN)}&x=1`, `${ANN}/avatar/../x.jpg`]) {
+    await assert.rejects(update(ANN, 'Ann', bad), /can't be used/)
+  }
+  assert.equal((await update(ANN, 'Ann', 'google')).avatar_url, null, 'her Google picture is not from Google')
+  await assert.rejects(update(ANN, '   '), /check constraint/)
+  await assert.rejects(update(ANN, 'x'.repeat(81)), /check constraint/)
+  await assert.rejects(as(ANN, `update profiles set name = 'x'`), /permission denied/)
+  await as(ANN, 'select ensure_profile()')
+  assert.equal((await as(BEN, 'select name from profiles where id = $1', [ANN]))[0].name, 'Ann')
+})
+
+test('birthdays are for friends, and must be real dates', async () => {
+  const add = (who, month, day, as_ = who) =>
+    as(who, 'insert into birthdays (user_id, month, day) values ($1, $2, $3)', [as_, month, day])
+  await add(ANN, 2, 29)
+  for (const [m, d] of [[2, 30], [4, 31], [13, 1], [1, 0]]) await assert.rejects(add(BEN, m, d), /check constraint/)
+  await assert.rejects(add(BEN, 1, 1, CAT), /row-level security/)
+  const seen = async (who) => (await as(who, 'select * from birthdays')).length
+  assert.equal(await seen(BEN), 0)
+  await befriend(ANN, BEN)
+  assert.equal(await seen(BEN), 1)
+  assert.equal((await as(BEN, 'update birthdays set day = 1 returning day')).length, 0)
+  assert.equal((await as(ANN, 'update birthdays set month = 3, day = 1 returning day')).length, 1)
+})
+
+test('poke streaks count back-and-forth pokes only', async () => {
+  const poke = (from, to) => as(from, 'select poke($1)', [to])
+  const streak = async (who) => (await as(who, 'select count from poke_streaks'))[0]?.count
+  await befriend(ANN, BEN)
+  await poke(ANN, BEN)
+  await poke(ANN, BEN)
+  assert.equal(await streak(ANN), 1, 'poking again before an answer does nothing')
+  await poke(BEN, ANN)
+  await poke(ANN, BEN)
+  assert.equal(await streak(BEN), 3)
+  assert.equal(await streak(CAT), undefined)
+  await as(BEN, 'delete from pokes')
+  await poke(ANN, BEN)
+  assert.equal(await streak(ANN), 1, 'twice in a row starts over')
+  await poke(BEN, ANN)
+  await db.query(`update poke_streaks set last_at = now() - interval '8 days'`)
+  await poke(ANN, BEN)
+  assert.equal(await streak(ANN), 1, 'so does a long gap')
+  await assert.rejects(as(ANN, 'update poke_streaks set count = 99'), /permission denied/)
+})
+
+test('polls: whoever sees the post has one changeable vote', async () => {
+  const create = async (who, q, options) => (await as(who, 'select create_poll($1, $2) as id', [q, options]))[0].id
+  const vote = (who, option) => as(who, 'select vote($1)', [option])
+  for (const bad of [['one'], Array(7).fill('x'), null]) await assert.rejects(create(ANN, 'q', bad), /2 to 6/)
+  await assert.rejects(create(ANN, 'q', ['a', ' ']), /check constraint/)
+  await assert.rejects(create(ANN, '  ', ['a', 'b']), /check constraint/)
+  const id = await create(ANN, 'Where to?', [' Tacos', 'Ramen'])
+  const options = await as(ANN, 'select id, label from poll_options where post_id = $1 order by position', [id])
+  assert.deepEqual(options.map((o) => o.label), ['Tacos', 'Ramen'])
+  await assert.rejects(vote(BEN, options[0].id), /isn't available/)
+  await befriend(ANN, BEN)
+  await vote(BEN, options[0].id)
+  await vote(BEN, options[1].id)
+  await vote(ANN, options[1].id)
+  const votes = await as(ANN, 'select option_id from poll_votes')
+  assert.deepEqual(votes.map((v) => v.option_id), [options[1].id, options[1].id])
+  assert.deepEqual(await as(CAT, 'select * from poll_votes'), [])
+  assert.deepEqual(await as(CAT, 'select * from poll_options'), [])
+  await assert.rejects(as(BEN, 'insert into poll_votes (post_id, user_id, option_id) values ($1, $2, $3)', [id, CAT, options[0].id]), /row-level security/)
+  const other = await create(BEN, 'Other?', ['x', 'y'])
+  await assert.rejects(as(ANN, 'insert into poll_votes (post_id, user_id, option_id) values ($1, $2, $3)', [other, ANN, options[0].id]), /foreign key/)
+  assert.equal((await as(BEN, 'delete from poll_votes returning user_id')).length, 1)
+  assert.equal((await as(ANN, `update posts set body = 'x' where id = $1 returning id`, [id])).length, 0, 'questions cannot change')
+  await assert.rejects(as(ANN, `insert into posts (author_id, body, kind) values ($1, 'x', 'poll')`, [ANN]), /permission denied/)
+})
+
+test('authors edit the text of posts and statuses, and it is marked', async () => {
+  const id = await post(ANN, 'helo')
+  const edit = (who, body, post = id) => as(who, 'update posts set body = $1 where id = $2 returning edited_at', [body, post])
+  await befriend(ANN, BEN)
+  assert.equal((await edit(BEN, 'hacked')).length, 0)
+  assert.equal((await edit(ANN, 'helo'))[0].edited_at, null, 'saving without changes is not an edit')
+  assert.ok((await edit(ANN, 'hello'))[0].edited_at)
+  await assert.rejects(edit(ANN, ' '), /check constraint/)
+  await assert.rejects(as(ANN, `update posts set photos = '{}'`), /permission denied/)
+  await as(ANN, `select set_status('hi')`)
+  const status = (await as(ANN, `select id from posts where kind = 'status'`))[0].id
+  await assert.rejects(edit(ANN, 'x'.repeat(201), status), /1 to 200/)
+})
+
+test('people hear about comments after theirs on posts by others', async () => {
+  await befriend(ANN, BEN)
+  await befriend(ANN, CAT)
+  const id = await post(ANN)
+  const comment = async (who, body) => {
+    await as(who, 'insert into post_comments (post_id, author_id, body) values ($1, $2, $3)', [id, who, body])
+  }
+  const replies = async (who) =>
+    (await as(who, `select actor_name, post_author_name, excerpt from list_notifications() where kind = 'reply'`))
+      .map((n) => `${n.actor_name}/${n.post_author_name}/${n.excerpt}`).sort()
+  await comment(CAT, 'before')
+  await comment(BEN, 'mine')
+  assert.deepEqual(await replies(BEN), [], 'earlier comments do not count')
+  await comment(CAT, 'after')
+  await comment(ANN, 'author')
+  assert.deepEqual(await replies(BEN), ['Ann/null/author', 'Cat/Ann/after'])
+  assert.deepEqual(await replies(ANN), [], 'the post author gets the usual comment notice instead')
 })

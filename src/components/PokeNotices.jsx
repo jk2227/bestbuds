@@ -28,6 +28,9 @@ export default function PokeNotices() {
           <div className="person-row" key={person.id}>
             <span className="person-name">
               <Link to={`/people/${person.id}`}>{person.name}</Link> poked you
+              {pokes.streakWith(person.id) > 1 && (
+                <span className="muted"> ({pokes.streakWith(person.id)} in a row)</span>
+              )}
             </span>
             <span className="actions">
               <PokeButton person={person} />

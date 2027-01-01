@@ -74,6 +74,17 @@ async function put(url, blob) {
   if (!response.ok) throw new Error(`Upload failed (${response.status})`)
 }
 
+// Uploads a profile picture and returns its path.
+export async function uploadAvatar(blob) {
+  const { path, url } = await call('avatar', { size: blob.size })
+  await put(url, blob)
+  return path
+}
+
+// Best effort: clears out pictures the person no longer uses.
+export const tidyAvatars = () =>
+  call('tidyAvatars').catch((error) => console.error('Could not remove old pictures', error))
+
 // Best effort: a leftover file can't be reached by anyone once its post is gone.
 export async function removePhotos(paths) {
   const oldPaths = paths.filter(isOld)

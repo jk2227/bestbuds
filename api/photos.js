@@ -5,27 +5,30 @@
 // Each photo is two objects: "<user id>/r2/<random>.jpg" and a "-small" copy.
 // Who may see a post is still decided by the database's row level security: this
 // asks Supabase as the caller, and only signs photos in the posts it gets back.
-import { AwsV4Signer } from 'aws4fetch'
+import {
+  getUserId,
+  HOUR,
+  HttpError,
+  isUuid,
+  list,
+  presign,
+  remove,
+  storedBytes,
+  supabase,
+  thisHour,
+  UUID,
+} from './_bucket.js'
 
 const MAX_FILE = 5 * 1024 * 1024
+const MAX_AVATAR = 200 * 1024
 const MAX_PHOTOS = 10
 const MAX_POSTS = 50
 // Per person. 25 people at the limit still fit in R2's free 10 GB.
 const MAX_STORED = 400 * 1024 * 1024
 const DELETE_BATCH = 200
-const HOUR = 3600
 
-const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const PHOTO = new RegExp(`^(${UUID})/r2/${UUID}\\.jpg$`)
-const isUuid = (value) => typeof value === 'string' && new RegExp(`^${UUID}$`).test(value)
 const smallCopy = (path) => path.replace(/\.jpg$/, '-small.jpg')
-
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
 
 export async function POST(request) {
   try {
@@ -53,8 +56,7 @@ const actions = {
     }
     if (!postIds.length) return { photos: {} }
     const posts = await supabase(`/rest/v1/posts?select=photos&id=in.(${postIds})`, authorization)
-    // Links stay the same for an hour so browsers can cache the photos.
-    const at = new Date(Math.floor(Date.now() / (HOUR * 1000)) * HOUR * 1000)
+    const at = thisHour()
     const link = (path) => presign('GET', path, { expires: 2 * HOUR, at })
     const paths = posts.flatMap((p) => p.photos).filter((path) => PHOTO.test(path))
     const entries = paths.map(async (path) => [
@@ -77,9 +79,7 @@ const actions = {
     }
     const userId = await getUserId(authorization)
     const adding = files.reduce((sum, f) => sum + f.full + f.small, 0)
-    if ((await storedBytes(userId)) + adding > MAX_STORED) {
-      throw new HttpError(413, "You've used all your photo space. Delete some posts to free some up.")
-    }
+    await checkSpace(userId, adding)
     const uploads = files.map(async ({ full, small }) => {
       const path = `${userId}/r2/${crypto.randomUUID()}.jpg`
       return {
@@ -92,6 +92,31 @@ const actions = {
       }
     })
     return { uploads: await Promise.all(uploads) }
+  },
+
+  // { size } in bytes -> { path, url } for a new profile picture
+  async avatar({ size }, authorization) {
+    if (!Number.isInteger(size) || size < 1 || size > MAX_AVATAR) {
+      throw new HttpError(400, 'Bad picture')
+    }
+    const userId = await getUserId(authorization)
+    await checkSpace(userId, size)
+    const path = `${userId}/avatar/${crypto.randomUUID()}.jpg`
+    return { path, url: await presign('PUT', path, { expires: 600, headers: uploadHeaders(size) }) }
+  },
+
+  // Deletes the caller's profile pictures except the one they use now.
+  async tidyAvatars(_body, authorization) {
+    const userId = await getUserId(authorization)
+    const [profile] = await supabase(
+      `/rest/v1/profiles?select=avatar_url&id=eq.${userId}`,
+      authorization,
+    )
+    if (!profile) throw new HttpError(404, 'No profile')
+    const { objects } = await list(`${userId}/avatar`)
+    const unused = objects.filter((o) => !profile.avatar_url?.endsWith(o.key))
+    await Promise.all(unused.map((o) => remove(o.key)))
+    return {}
   },
 
   // { paths } -> {}
@@ -115,6 +140,12 @@ const actions = {
   },
 }
 
+async function checkSpace(userId, adding) {
+  if ((await storedBytes(userId)) + adding > MAX_STORED) {
+    throw new HttpError(413, "You've used all your photo space. Delete some posts to free some up.")
+  }
+}
+
 // Signed along with the link, so it only works for a file of exactly this size.
 const uploadHeaders = (size) => ({
   'cache-control': 'private, max-age=31536000, immutable',
@@ -122,73 +153,3 @@ const uploadHeaders = (size) => ({
   'content-type': 'image/jpeg',
 })
 
-// Supabase, always as the caller ------------------------------------------------
-
-async function supabase(path, authorization) {
-  const response = await fetch(process.env.VITE_SUPABASE_URL + path, {
-    headers: { authorization, apikey: process.env.VITE_SUPABASE_ANON_KEY },
-  })
-  if (response.status === 401 || response.status === 403) throw new HttpError(401, 'Not signed in')
-  if (!response.ok) throw new Error(`Supabase ${response.status}`)
-  return response.json()
-}
-
-async function getUserId(authorization) {
-  const { id } = await supabase('/auth/v1/user', authorization)
-  if (!isUuid(id)) throw new HttpError(401, 'Not signed in')
-  return id
-}
-
-// Bucket --------------------------------------------------------------------------
-
-async function presign(method, key, { expires, at = new Date(), headers = {}, query = {} }) {
-  const url = new URL(`${process.env.R2_ENDPOINT}/${process.env.R2_BUCKET}/${key}`)
-  for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value)
-  url.searchParams.set('X-Amz-Expires', expires)
-  const signer = new AwsV4Signer({
-    method,
-    url: url.href,
-    headers,
-    accessKeyId: process.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-    service: 's3',
-    region: 'auto',
-    datetime: at.toISOString().replace(/[:-]|\.\d{3}/g, ''),
-    signQuery: true,
-    allHeaders: true,
-  })
-  return (await signer.sign()).url.href
-}
-
-async function bucket(method, key, query) {
-  const response = await fetch(await presign(method, key, { expires: 60, query }), { method })
-  if (!response.ok) throw new Error(`Photo bucket ${method} ${response.status}`)
-  return response.text()
-}
-
-const remove = (key) => bucket('DELETE', key)
-
-async function list(userId, { limit = 1000, after } = {}) {
-  const xml = await bucket('GET', '', {
-    'list-type': '2',
-    'max-keys': String(limit),
-    prefix: `${userId}/r2/`,
-    ...(after && { 'continuation-token': after }),
-  })
-  const objects = [...xml.matchAll(/<Contents>(.*?)<\/Contents>/gs)].map(([, item]) => ({
-    key: /<Key>(.*?)<\/Key>/.exec(item)[1],
-    size: Number(/<Size>(\d+)<\/Size>/.exec(item)[1]),
-  }))
-  return { objects, next: /<NextContinuationToken>(.*?)<\/NextContinuationToken>/.exec(xml)?.[1] }
-}
-
-async function storedBytes(userId) {
-  let total = 0
-  let after
-  do {
-    const page = await list(userId, { after })
-    total += page.objects.reduce((sum, o) => sum + o.size, 0)
-    after = page.next
-  } while (after)
-  return total
-}

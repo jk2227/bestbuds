@@ -1,0 +1,13 @@
+// What each kind of notification says. Kinds missing here are left out, so an
+// older tab copes when new ones are added.
+export const WORDING = {
+  request: () => 'sent you a friend request',
+  accepted: () => 'accepted your friend request',
+  poke: () => 'poked you',
+  like: (n) => `liked your ${n.post_kind}`,
+  comment: (n) => `commented on your ${n.post_kind}`,
+  reply: (n) =>
+    `also commented on ${n.post_author_name ? `${n.post_author_name}'s` : 'their own'} ${n.post_kind}`,
+  comment_like: () => 'liked your comment',
+  tag: () => 'tagged you in a post',
+}

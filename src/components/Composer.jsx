@@ -4,6 +4,7 @@ import { preparePhoto } from '../lib/images'
 import { useSession } from '../lib/session'
 
 const MAX_PHOTOS = 10
+const MAX_CHOICES = 6
 
 export default function Composer({ onPosted }) {
   const { me, friends } = useSession()
@@ -11,6 +12,7 @@ export default function Composer({ onPosted }) {
   const [photos, setPhotos] = useState([]) // [{ full, small, url }]
   const [tagged, setTagged] = useState([])
   const [tagging, setTagging] = useState(false)
+  const [choices, setChoices] = useState(null) // the poll's choices, or null for a normal post
   const [busy, setBusy] = useState(null) // null | 'photos' | 'posting'
   const [error, setError] = useState(null)
   const fileInput = useRef(null)
@@ -49,21 +51,23 @@ export default function Composer({ onPosted }) {
         : [...list, person],
     )
 
+  const filled = choices?.map((c) => c.trim()).filter(Boolean)
+  const ready = choices ? body.trim() && filled.length >= 2 : body.trim() || photos.length > 0
+
   const submit = async (e) => {
     e.preventDefault()
     setBusy('posting')
     setError(null)
     try {
-      await api.createPost({
-        body,
-        photos,
-        tagIds: tagged.map((p) => p.id),
-      })
+      await (choices
+        ? api.createPoll({ question: body, options: filled })
+        : api.createPost({ body, photos, tagIds: tagged.map((p) => p.id) }))
       photos.forEach((p) => URL.revokeObjectURL(p.url))
       setBody('')
       setPhotos([])
       setTagged([])
       setTagging(false)
+      setChoices(null)
       onPosted()
     } catch (err) {
       console.error(err)
@@ -79,11 +83,14 @@ export default function Composer({ onPosted }) {
         <textarea
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder={`What are you up to, ${me.name.split(' ')[0]}?`}
+          placeholder={
+            choices ? 'Ask your friends something' : `What are you up to, ${me.name.split(' ')[0]}?`
+          }
           aria-label="Post text"
           rows={3}
           maxLength={5000}
         />
+        {choices && <PollChoices choices={choices} onChange={setChoices} />}
         {photos.length > 0 && (
           <ul className="previews">
             {photos.map((photo, i) => (
@@ -127,19 +134,33 @@ export default function Composer({ onPosted }) {
             hidden
             onChange={addPhotos}
           />
-          <button
-            type="button"
-            disabled={busy !== null || photos.length >= MAX_PHOTOS}
-            onClick={() => fileInput.current.click()}
-          >
-            {busy === 'photos' ? 'Adding…' : 'Add photos'}
-          </button>
-          <button type="button" aria-expanded={tagging} onClick={() => setTagging(!tagging)}>
-            {tagging ? 'Done tagging' : 'Tag friends'}
-          </button>
+          {!choices && (
+            <>
+              <button
+                type="button"
+                disabled={busy !== null || photos.length >= MAX_PHOTOS}
+                onClick={() => fileInput.current.click()}
+              >
+                {busy === 'photos' ? 'Adding…' : 'Add photos'}
+              </button>
+              <button type="button" aria-expanded={tagging} onClick={() => setTagging(!tagging)}>
+                {tagging ? 'Done tagging' : 'Tag friends'}
+              </button>
+            </>
+          )}
+          {/* A poll is a question and its choices, so it's offered until you add something else. */}
+          {photos.length === 0 && tagged.length === 0 && !tagging && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setChoices(choices ? null : ['', ''])}
+            >
+              {choices ? 'Remove poll' : 'Add a poll'}
+            </button>
+          )}
           <button
             className="primary"
-            disabled={busy !== null || (!body.trim() && photos.length === 0)}
+            disabled={busy !== null || !ready}
           >
             {busy === 'posting' ? 'Posting…' : 'Post'}
           </button>
@@ -147,6 +168,31 @@ export default function Composer({ onPosted }) {
         {error && <p className="error">{error}</p>}
       </div>
     </form>
+  )
+}
+
+function PollChoices({ choices, onChange }) {
+  const set = (i, value) => onChange(choices.map((c, j) => (j === i ? value : c)))
+  return (
+    <div className="poll-choices">
+      {choices.map((choice, i) => (
+        <input
+          key={i}
+          type="text"
+          value={choice}
+          onChange={(e) => set(i, e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+          placeholder={`Choice ${i + 1}`}
+          aria-label={`Choice ${i + 1}`}
+          maxLength={100}
+        />
+      ))}
+      {choices.length < MAX_CHOICES && (
+        <button type="button" className="link" onClick={() => onChange([...choices, ''])}>
+          Add another choice
+        </button>
+      )}
+    </div>
   )
 }
 

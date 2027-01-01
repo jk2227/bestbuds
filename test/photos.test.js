@@ -1,5 +1,6 @@
 import { test, beforeEach, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import { GET } from '../api/avatar.js'
 import { POST } from '../api/photos.js'
 
 const ME = '00000000-0000-4000-8000-00000000000a'
@@ -7,13 +8,14 @@ const THEM = '00000000-0000-4000-8000-00000000000b'
 const photo = (who) => `${who}/r2/11111111-1111-4111-8111-111111111111.jpg`
 const KB = 1024
 
-let posts, stored, requests
+let posts, stored, requests, profile
 beforeEach(() => {
   Object.assign(process.env, {
     VITE_SUPABASE_URL: 'https://db.test', VITE_SUPABASE_ANON_KEY: 'public',
     R2_ENDPOINT: 'https://r2.test', R2_BUCKET: 'photos', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'shh',
   })
   posts = []
+  profile = { avatar_url: null }
   stored = 0
   requests = []
   mock.method(console, 'error', () => {})
@@ -22,7 +24,9 @@ beforeEach(() => {
     const { host, pathname } = new URL(url)
     if (host === 'db.test') {
       if (options.headers.authorization !== 'Bearer good') return new Response('{}', { status: 401 })
-      return Response.json(pathname === '/auth/v1/user' ? { id: ME } : posts)
+      return Response.json(
+        pathname === '/auth/v1/user' ? { id: ME } : pathname.endsWith('/profiles') ? [profile] : posts,
+      )
     }
     if (options.method === 'DELETE') return new Response(null, { status: 204 })
     return new Response(`<Contents><Key>${photo(ME)}</Key><Size>${stored}</Size></Contents>`)
@@ -90,4 +94,31 @@ test('unknown actions are refused and secrets never appear in replies', async ()
   const broken = await call({ action: 'view', postIds: [ME] })
   assert.equal(broken.status, 500)
   assert.match(broken.message, /try again/)
+})
+
+test('profile pictures: small, in your own folder, and only old ones are cleared', async () => {
+  const { path, url } = await call({ action: 'avatar', size: 9 * KB })
+  assert.match(path, new RegExp(`^${ME}/avatar/[0-9a-f-]{36}\\.jpg$`))
+  assert.match(url, /content-length/)
+  for (const size of [0, 201 * KB, '5', undefined]) {
+    assert.equal((await call({ action: 'avatar', size })).status, 400)
+  }
+  const deleted = () => requests.filter((r) => r.method === 'DELETE').length
+  profile.avatar_url = `/api/avatar?path=${photo(ME)}` // the one file the fake bucket lists
+  await call({ action: 'tidyAvatars' })
+  assert.equal(deleted(), 0, 'keeps the picture in use')
+  profile.avatar_url = null
+  await call({ action: 'tidyAvatars' })
+  assert.equal(deleted(), 1)
+  assert.equal((await call({ action: 'tidyAvatars' }, 'bad')).status, 401)
+})
+
+test('the avatar link only ever points at profile pictures', async () => {
+  const get = (path) => GET(new Request(`http://x/api/avatar?path=${encodeURIComponent(path)}`))
+  const good = await get(`${ME}/avatar/${THEM}.jpg`)
+  assert.equal(good.status, 302)
+  assert.ok(good.headers.get('location').startsWith(`https://r2.test/photos/${ME}/avatar/`))
+  for (const path of [photo(ME), '', `${ME}/avatar/../r2/${THEM}.jpg`, `x${ME}/avatar/${THEM}.jpg`]) {
+    assert.equal((await get(path)).status, 404, path)
+  }
 })

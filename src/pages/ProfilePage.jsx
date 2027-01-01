@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import Avatar from '../components/Avatar'
 import ConfirmButton from '../components/ConfirmButton'
+import EditProfile from '../components/EditProfile'
 import FriendButton from '../components/FriendButton'
 import FriendList from '../components/FriendList'
 import PostList from '../components/PostList'
 import ShareButton from '../components/ShareButton'
 import StatusBubble from '../components/StatusBubble'
 import * as api from '../lib/api'
+import { formatBirthday } from '../lib/birthdays'
 import { useSession } from '../lib/session'
 
 export default function ProfilePage() {
@@ -16,10 +18,12 @@ export default function ProfilePage() {
 }
 
 function Profile({ id }) {
-  const { me, linkTo } = useSession()
+  const { me, linkTo, pokes } = useSession()
   const [person, setPerson] = useState(undefined)
   const [version, setVersion] = useState(0)
+  const [editing, setEditing] = useState(false)
   const isMe = id === me.id
+  const streak = pokes.streakWith(id)
   const isFriend = linkTo(id)?.state === 'friends'
 
   useEffect(() => {
@@ -43,21 +47,35 @@ function Profile({ id }) {
     <>
       <section className="box">
         <h1 className="box-title">{isMe ? 'Your profile' : 'Profile'}</h1>
-        <div className="box-body profile-head">
-          <Avatar person={person} size={72} />
-          <div>
-            <h2>{person.name}</h2>
-            <StatusBubble
-              status={person.status}
-              editable={isMe}
-              onChanged={() => setVersion((v) => v + 1)}
-            />
-            <div className="actions">
-              {!isMe && <FriendButton person={person} />}
-              <ShareButton path={`/people/${id}`} title={`${person.name} on bestbuds`} />
+        {editing ? (
+          <EditProfile
+            person={person}
+            onCancel={() => setEditing(false)}
+            onSaved={() => {
+              setEditing(false)
+              setVersion((v) => v + 1)
+            }}
+          />
+        ) : (
+          <div className="box-body profile-head">
+            <Avatar key={person.avatar_url} person={person} size={72} />
+            <div>
+              <h2>{person.name}</h2>
+              <StatusBubble
+                status={person.status}
+                editable={isMe}
+                onChanged={() => setVersion((v) => v + 1)}
+              />
+              {person.birthday && <p>Birthday: {formatBirthday(person.birthday)}</p>}
+              {isFriend && streak > 1 && <p>Poke streak: {streak} in a row</p>}
+              <div className="actions">
+                {isMe && <button onClick={() => setEditing(true)}>Edit profile</button>}
+                {!isMe && <FriendButton person={person} />}
+                <ShareButton path={`/people/${id}`} title={`${person.name} on bestbuds`} />
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </section>
       {(isMe || isFriend) && <FriendList person={person} />}
       <PostList
@@ -100,7 +118,8 @@ function DeleteAccount() {
       <div className="box-body">
         <p>
           This permanently deletes your bestbuds profile and everything you've added: posts, photos,
-          statuses, tags, likes, comments, pokes and friendships. It can't be undone.
+          statuses, polls, tags, likes, comments, pokes, friendships and your birthday. It can't be
+          undone.
         </p>
         <p>
           <ConfirmButton
