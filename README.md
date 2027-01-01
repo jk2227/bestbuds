@@ -47,6 +47,9 @@ Enforced by row level security in `supabase/schema.sql`, not by the client.
 
 ## Email digest
 
+**Paused** while its emails are going to spam. To resume, add this to `vercel.json` and deploy:
+`"crons": [{ "path": "/api/digest", "schedule": "0 14 * * *" }]`
+
 Vercel calls `api/digest.js` once a day, and anyone with unread notifications gets one email. It needs:
 
 - `CRON_SECRET`, a long random value. The database only answers to it, so store its SHA-256 there:
